@@ -1,12 +1,17 @@
+
 "use client";
 
 import dynamic from "next/dynamic";
+import type { CourierRoute } from "@/src/lib/algorithms/multiCourier";
+
+interface MapProps {
+  routes: CourierRoute[];
+}
 
 const LeafletMap = dynamic(() => import("./LeafletMap"), {
   ssr: false,
-  loading: () => <p>Loading map...</p>,
 });
 
-export default function Map() {
-  return <LeafletMap />;
+export default function Map({ routes }: MapProps) {
+  return <LeafletMap routes={routes} />;
 }
