@@ -1,0 +1,161 @@
+"use client";
+
+import type { Location } from "@/src/data/mockData";
+import type { RouteTimeEstimate } from "@/src/lib/algorithms/deliveryTime";
+
+interface CourierSummary {
+  courierId: number;
+  deliveries: Location[];
+  route: Location[];
+  totalDistance: number;
+}
+
+interface CourierRouteCardsProps {
+  couriers: CourierSummary[];
+  timeEstimates: RouteTimeEstimate[];
+}
+
+function formatDuration(minutes: number): string {
+  const totalMinutes = Math.round(minutes);
+  const hours = Math.floor(totalMinutes / 60);
+  const remainingMinutes = totalMinutes % 60;
+
+  if (hours === 0) {
+    return `${remainingMinutes} min`;
+  }
+
+  return `${hours} h ${remainingMinutes} min`;
+}
+
+export default function CourierRouteCards({
+  couriers,
+  timeEstimates,
+}: CourierRouteCardsProps) {
+  return (
+    <section className="space-y-4">
+      <div>
+        <h2 className="text-xl font-semibold">
+          Plan dostava po kuriru
+        </h2>
+
+        <p className="mt-1 text-sm text-slate-400">
+          Kilometraža uključuje polazak iz skladišta i povratak u njega.
+          Vreme je procena i obuhvata vožnju i obradu dostava (prosečno 4 min).
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        {couriers.map((courier) => {
+          const time = timeEstimates.find(
+            (estimate) => estimate.courierId === courier.courierId
+          );
+
+          return (
+            <article
+              key={courier.courierId}
+              className="rounded-xl border border-slate-800 bg-slate-900 p-5"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="font-semibold">
+                    Kurir {courier.courierId}
+                  </h3>
+
+                  <p className="mt-1 text-sm text-slate-400">
+                    {courier.deliveries.length} dostava
+                  </p>
+                </div>
+
+                <p className="text-lg font-bold text-emerald-400">
+                  {courier.totalDistance.toFixed(2)} km
+                </p>
+              </div>
+
+              {time && (
+                <div className="mt-4 grid grid-cols-2 gap-3">
+                  <div className="rounded-lg bg-slate-800/70 p-3">
+                    <p className="text-xs text-slate-400">
+                      Vreme vožnje
+                    </p>
+                    <p className="mt-1 font-semibold">
+                      {formatDuration(time.drivingMinutes)}
+                    </p>
+                  </div>
+
+                  <div className="rounded-lg bg-slate-800/70 p-3">
+                    <p className="text-xs text-slate-400">
+                      Obrada dostava
+                    </p>
+                    <p className="mt-1 font-semibold">
+                      {formatDuration(time.serviceMinutes)}
+                    </p>
+                  </div>
+
+                  <div className="col-span-2 rounded-lg border border-blue-900 bg-blue-950/40 p-3">
+                    <p className="text-xs text-blue-300">
+                      Ukupno procenjeno trajanje
+                    </p>
+                    <p className="mt-1 text-xl font-bold text-blue-300">
+                      {formatDuration(time.totalMinutes)}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              <div className="mt-5">
+                <h4 className="mb-3 text-sm font-medium text-slate-300">
+                  Redosled obilaska
+                </h4>
+
+                <ol className="space-y-3">
+                  {courier.route.map((location, index) => {
+                    const isWarehouse =
+                      index === 0 ||
+                      index === courier.route.length - 1;
+
+                    return (
+                      <li
+                        key={`${courier.courierId}-${location.id}-${index}`}
+                        className="flex items-start gap-3"
+                      >
+                        <span
+                          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+                            isWarehouse
+                              ? "bg-slate-700 text-slate-200"
+                              : "bg-blue-950 text-blue-300 ring-1 ring-blue-800"
+                          }`}
+                        >
+                          {isWarehouse
+                            ? index === 0
+                              ? "S"
+                              : "↩"
+                            : index}
+                        </span>
+
+                        <span className="pt-1 text-sm text-slate-300">
+                          {location.name}
+
+                          {index === 0 && (
+                            <span className="ml-2 text-xs text-slate-500">
+                              Polazak
+                            </span>
+                          )}
+
+                          {index === courier.route.length - 1 && (
+                            <span className="ml-2 text-xs text-slate-500">
+                              Povratak
+                            </span>
+                          )}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+}

@@ -1,4 +1,3 @@
-
 import { Location } from "@/src/data/mockData";
 
 export interface RouteResult {

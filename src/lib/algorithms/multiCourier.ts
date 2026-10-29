@@ -1,4 +1,3 @@
-
 import type { Location } from "@/src/data/mockData";
 import { calculateDistance } from "./distance";
 import { buildDistanceMatrix } from "./distanceMatrix";
@@ -11,14 +10,59 @@ export interface CourierRoute {
   totalDistance: number;
 }
 
-// Zajednička funkcija koja računa rutu svakog kurira.
+export interface DistanceProvider {
+  locations: Location[];
+  distances: number[][];
+}
+
+function createDistanceLookup(provider: DistanceProvider) {
+  const indexById = new Map<number, number>();
+
+  provider.locations.forEach((location, index) => {
+    indexById.set(location.id, index);
+  });
+
+  return (a: Location, b: Location): number => {
+    const aIndex = indexById.get(a.id);
+    const bIndex = indexById.get(b.id);
+
+    if (aIndex === undefined || bIndex === undefined) {
+      throw new Error(
+        "Lokacija nije pronađena u matrici udaljenosti."
+      );
+    }
+
+    const distance = provider.distances[aIndex]?.[bIndex];
+
+    if (distance === undefined || !Number.isFinite(distance)) {
+      throw new Error(
+        "Neispravna vrednost u matrici udaljenosti."
+      );
+    }
+
+    return distance;
+  };
+}
+
+
+
+
 function buildCourierRoutes(
   warehouse: Location,
-  assignments: Location[][]
+  assignments: Location[][],
+  provider?: DistanceProvider
 ): CourierRoute[] {
+  const distance = provider
+    ? createDistanceLookup(provider)
+    : calculateDistance;
+
   return assignments.map((courierDeliveries, index) => {
     const locations = [warehouse, ...courierDeliveries];
-    const matrix = buildDistanceMatrix(locations);
+
+    const matrix = locations.map((from) =>
+      locations.map((to) => distance(from, to))
+    );
+
     const result = nearestNeighbor(locations, matrix);
 
     return {
@@ -29,6 +73,7 @@ function buildCourierRoutes(
     };
   });
 }
+
 
 
 export interface AssignmentOptimizationResult {
@@ -42,7 +87,8 @@ export function optimizeCourierAssignments(
   warehouse: Location,
   deliveries: Location[],
   courierCount: number,
-  maxIterations = 100
+  maxIterations = 100,
+  provider?: DistanceProvider
 ): AssignmentOptimizationResult {
   validateCourierCount(courierCount);
 
@@ -54,7 +100,8 @@ export function optimizeCourierAssignments(
   const initialRoutes = optimizeMultipleCouriersGeographically(
     warehouse,
     deliveries,
-    courierCount
+    courierCount,
+    provider
   );
 
   // Kopiramo rute da ne menjamo početno rešenje.
@@ -79,25 +126,14 @@ export function optimizeCourierAssignments(
   }
 
   // 2. Matricu udaljenosti računamo samo jednom.
-  const allLocations = [warehouse, ...deliveries];
-  const matrix = buildDistanceMatrix(allLocations);
+const allLocations = [warehouse, ...deliveries];
 
-  const indexById = new Map<number, number>();
-
-  allLocations.forEach((location, index) => {
-    indexById.set(location.id, index);
-  });
-
-  function distance(a: Location, b: Location): number {
-    const aIndex = indexById.get(a.id);
-    const bIndex = indexById.get(b.id);
-
-    if (aIndex === undefined || bIndex === undefined) {
-      throw new Error("Lokacija nije pronađena u matrici udaljenosti.");
-    }
-
-    return matrix[aIndex][bIndex];
-  }
+const distance = provider
+  ? createDistanceLookup(provider)
+  : createDistanceLookup({
+      locations: allLocations,
+      distances: buildDistanceMatrix(allLocations),
+    });
 
   function routeDistance(route: Location[]): number {
     let total = 0;
@@ -241,7 +277,8 @@ export function optimizeCourierAssignments(
 export function optimizeMultipleCouriers(
   warehouse: Location,
   deliveries: Location[],
-  courierCount: number
+  courierCount: number,
+  provider?: DistanceProvider
 ): CourierRoute[] {
   validateCourierCount(courierCount);
 
@@ -264,33 +301,37 @@ export function optimizeMultipleCouriers(
 
     assignments[selectedCourier].push(delivery);
   }
-
-  return buildCourierRoutes(warehouse, assignments);
+  return buildCourierRoutes(warehouse, assignments, provider);
 }
 
-// NOVI ALGORITAM: raspodela na osnovu geografskih lokacija.
+
 export function optimizeMultipleCouriersGeographically(
   warehouse: Location,
   deliveries: Location[],
-  courierCount: number
+  courierCount: number,
+  provider?: DistanceProvider
 ): CourierRoute[] {
   validateCourierCount(courierCount);
+
+  const distance = provider
+    ? createDistanceLookup(provider)
+    : calculateDistance;
 
   if (deliveries.length === 0) {
     return buildCourierRoutes(
       warehouse,
-      Array.from({ length: courierCount }, () => [])
+      Array.from({ length: courierCount }, () => []),
+      provider
     );
   }
 
   const clusterCount = Math.min(courierCount, deliveries.length);
 
-  // Maksimalan broj dostava po kuriru, radi približno ravnomerne raspodele.
   const maxDeliveriesPerCourier = Math.ceil(
     deliveries.length / courierCount
   );
 
-  // 1. Biramo geografski udaljene početne tačke (seed lokacije).
+  // 1. Biramo geografski udaljene početne tačke.
   const seeds: Location[] = [deliveries[0]];
   const selectedIds = new Set<number>([deliveries[0].id]);
 
@@ -302,9 +343,7 @@ export function optimizeMultipleCouriersGeographically(
       if (selectedIds.has(delivery.id)) continue;
 
       const minDistance = Math.min(
-        ...seeds.map((seed) =>
-          calculateDistance(delivery, seed)
-        )
+        ...seeds.map((seed) => distance(delivery, seed))
       );
 
       if (minDistance > greatestMinDistance) {
@@ -319,35 +358,35 @@ export function optimizeMultipleCouriersGeographically(
     selectedIds.add(farthestDelivery.id);
   }
 
-  // Svaki kurir počinje sa jednom od početnih lokacija.
+  // Svaki kurir dobija jednu početnu dostavu.
   const assignments: Location[][] = Array.from(
     { length: courierCount },
     (_, index) => (index < seeds.length ? [seeds[index]] : [])
   );
 
-  // 2. Prvo obrađujemo dostave koje su najudaljenije od
-  // svoje najbliže početne tačke.
+  // 2. Prvo obrađujemo dostave koje su najudaljenije
+  // od svoje najbliže početne tačke.
   const remainingDeliveries = deliveries
     .filter((delivery) => !selectedIds.has(delivery.id))
     .sort((a, b) => {
       const distanceA = Math.min(
-        ...seeds.map((seed) => calculateDistance(a, seed))
+        ...seeds.map((seed) => distance(a, seed))
       );
 
       const distanceB = Math.min(
-        ...seeds.map((seed) => calculateDistance(b, seed))
+        ...seeds.map((seed) => distance(b, seed))
       );
 
       return distanceB - distanceA;
     });
 
-  // 3. Svaku dostavu dodeljujemo najbližem kuriru
-  // koji još nije dostigao maksimalan broj dostava.
+  // 3. Dodeljujemo dostavu najbližem kuriru
+  // koji još ima slobodan kapacitet.
   for (const delivery of remainingDeliveries) {
     const candidateCouriers = assignments
       .map((assignedDeliveries, index) => ({
         index,
-        distance: calculateDistance(
+        distance: distance(
           delivery,
           seeds[index] ?? warehouse
         ),
@@ -368,8 +407,13 @@ export function optimizeMultipleCouriersGeographically(
     assignments[candidateCouriers[0].index].push(delivery);
   }
 
-  // 4. Tek nakon raspodele optimizujemo redosled obilaska.
-  return buildCourierRoutes(warehouse, assignments);
+  // 4. Optimizujemo redosled obilaska koristeći
+  // istu vrstu udaljenosti kao i pri raspodeli.
+  return buildCourierRoutes(
+    warehouse,
+    assignments,
+    provider
+  );
 }
 
 function validateCourierCount(courierCount: number): void {

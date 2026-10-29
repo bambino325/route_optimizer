@@ -1,4 +1,3 @@
-
 import type { Location } from "@/src/data/mockData";
 import { calculateDistance } from "./distance";
 

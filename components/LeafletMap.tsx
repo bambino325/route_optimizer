@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
@@ -9,9 +8,15 @@ import { warehouse, deliveries } from "../src/data/mockData";
 import type { Location } from "../src/data/mockData";
 import type { CourierRoute } from "@/src/lib/algorithms/multiCourier";
 
+type RoadMapRoute = {
+  courierId: number;
+  coordinates: [number, number][];
+};
+
 interface LeafletMapProps {
   routes: CourierRoute[];
-}
+  roadRoutes: RoadMapRoute[];
+  }
 
 // Funkcija koja generiše SVG pin bilo koje boje
 const createColorIcon = (color: string) => {
@@ -64,7 +69,7 @@ const blueIcon = createColorIcon("#3b82f6"); // Plava za dostave
 
 
 
-export default function LeafletMap({ routes }: LeafletMapProps) {
+export default function LeafletMap({ routes, roadRoutes }: LeafletMapProps) {
   const [selectedCourierId, setSelectedCourierId] =
     useState<number | null>(null);
 
@@ -132,30 +137,34 @@ export default function LeafletMap({ routes }: LeafletMapProps) {
           })}
 
 
-        {/* Rute kurira */}
-        {routes.map((courier, index) => {
+
+        {/* Rute kurira - putanje prate puteve iz OSRM-a */}
+        {roadRoutes.map((roadRoute) => {
           if (
             selectedCourierId !== null &&
-            selectedCourierId !== courier.courierId
+            selectedCourierId !== roadRoute.courierId
           ) {
             return null;
           }
 
+          const color =
+            routeColors[
+              (roadRoute.courierId - 1) % routeColors.length
+            ];
+
           return (
             <Polyline
-              key={courier.courierId}
-              positions={courier.route.map(
-                (location) =>
-                  [location.lat, location.lng] as [number, number]
-              )}
+              key={roadRoute.courierId}
+              positions={roadRoute.coordinates}
               pathOptions={{
-                color: routeColors[index % routeColors.length],
+                color,
                 weight: 5,
                 opacity: 0.85,
               }}
             />
           );
         })}
+
       </MapContainer>
 
       {/* Legenda i izbor kurira */}
