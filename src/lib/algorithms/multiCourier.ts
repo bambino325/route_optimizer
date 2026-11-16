@@ -78,82 +78,103 @@ function buildCourierRoutes(
 
 export interface AssignmentOptimizationResult {
   routes: CourierRoute[];
-  initialDistance: number;
-  optimizedDistance: number;
+  initialCost: number;
+  optimizedCost: number;
   acceptedMoves: number;
 }
 
-export function optimizeCourierAssignments(
-  warehouse: Location,
-  deliveries: Location[],
-  courierCount: number,
-  maxIterations = 100,
-  provider?: DistanceProvider
-): AssignmentOptimizationResult {
-  validateCourierCount(courierCount);
 
+export function optimizeCourierAssignments(
+  initialRoutes: CourierRoute[],
+  locations: Location[],
+  optimizationMatrix: number[][],
+  distanceMatrix: number[][],
+  maxIterations = 100
+): AssignmentOptimizationResult {
   if (!Number.isInteger(maxIterations) || maxIterations < 0) {
     throw new Error("Broj iteracija mora biti nenegativan ceo broj.");
   }
 
-  // 1. Početno rešenje dobijamo geografskom raspodelom.
-  const initialRoutes = optimizeMultipleCouriersGeographically(
-    warehouse,
-    deliveries,
-    courierCount,
-    provider
+  if (initialRoutes.length === 0) {
+    return {
+      routes: [],
+      initialCost: 0,
+      optimizedCost: 0,
+      acceptedMoves: 0,
+    };
+  }
+
+  const indexById = new Map(
+    locations.map((location, index) => [location.id, index] as const)
   );
 
-  // Kopiramo rute da ne menjamo početno rešenje.
+  function getMatrixCost(
+    matrix: number[][],
+    from: Location,
+    to: Location
+  ): number {
+    const fromIndex = indexById.get(from.id);
+    const toIndex = indexById.get(to.id);
+
+    if (fromIndex === undefined || toIndex === undefined) {
+      throw new Error("Lokacija nije pronađena u matrici.");
+    }
+
+    const value = matrix[fromIndex]?.[toIndex];
+
+    if (value === undefined || !Number.isFinite(value)) {
+      throw new Error("Neispravna vrednost u matrici troškova.");
+    }
+
+    return value;
+  }
+
+  function routeCost(route: Location[], matrix: number[][]): number {
+    let total = 0;
+
+    for (let i = 0; i < route.length - 1; i++) {
+      total += getMatrixCost(matrix, route[i], route[i + 1]);
+    }
+
+    return total;
+  }
+
   const routes = initialRoutes.map((courier) => ({
     ...courier,
     route: [...courier.route],
     deliveries: [...courier.deliveries],
   }));
 
-  const initialDistance = initialRoutes.reduce(
-    (sum, courier) => sum + courier.totalDistance,
+  const initialCost = routes.reduce(
+    (sum, courier) =>
+      sum + routeCost(courier.route, optimizationMatrix),
     0
   );
 
-  if (deliveries.length === 0 || courierCount === 1) {
+  const totalDeliveries = routes.reduce(
+    (sum, courier) => sum + courier.route.length - 2,
+    0
+  );
+
+  if (totalDeliveries === 0 || routes.length === 1) {
     return {
-      routes,
-      initialDistance,
-      optimizedDistance: initialDistance,
+      routes: routes.map((courier) => ({
+        ...courier,
+        totalDistance: routeCost(courier.route, distanceMatrix),
+      })),
+      initialCost,
+      optimizedCost: initialCost,
       acceptedMoves: 0,
     };
   }
 
-  // 2. Matricu udaljenosti računamo samo jednom.
-const allLocations = [warehouse, ...deliveries];
-
-const distance = provider
-  ? createDistanceLookup(provider)
-  : createDistanceLookup({
-      locations: allLocations,
-      distances: buildDistanceMatrix(allLocations),
-    });
-
-  function routeDistance(route: Location[]): number {
-    let total = 0;
-
-    for (let i = 0; i < route.length - 1; i++) {
-      total += distance(route[i], route[i + 1]);
-    }
-
-    return total;
-  }
-
-  // Zadržavamo ograničenje iz početne raspodele.
   const maxDeliveriesPerCourier = Math.ceil(
-    deliveries.length / courierCount
+    totalDeliveries / routes.length
   );
 
   let acceptedMoves = 0;
   const epsilon = 1e-9;
 
-  // 3. U svakoj iteraciji tražimo najbolje pojedinačno premeštanje.
   for (let iteration = 0; iteration < maxIterations; iteration++) {
     let bestDelta = -epsilon;
 
@@ -169,22 +190,19 @@ const distance = provider
     for (let sourceIndex = 0; sourceIndex < routes.length; sourceIndex++) {
       const sourceRoute = routes[sourceIndex].route;
 
-      // Prva i poslednja lokacija su magacin.
       for (
         let deliveryIndex = 1;
         deliveryIndex < sourceRoute.length - 1;
         deliveryIndex++
       ) {
         const delivery = sourceRoute[deliveryIndex];
-
         const previous = sourceRoute[deliveryIndex - 1];
         const next = sourceRoute[deliveryIndex + 1];
 
-        // Promena udaljenosti kada uklonimo dostavu iz izvorne rute.
         const removalDelta =
-          distance(previous, next) -
-          distance(previous, delivery) -
-          distance(delivery, next);
+          getMatrixCost(optimizationMatrix, previous, next) -
+          getMatrixCost(optimizationMatrix, previous, delivery) -
+          getMatrixCost(optimizationMatrix, delivery, next);
 
         for (let targetIndex = 0; targetIndex < routes.length; targetIndex++) {
           if (targetIndex === sourceIndex) continue;
@@ -192,12 +210,10 @@ const distance = provider
           const targetRoute = routes[targetIndex].route;
           const targetDeliveryCount = targetRoute.length - 2;
 
-          // Ne dozvoljavamo da odredišni kurir prekorači kapacitet.
           if (targetDeliveryCount >= maxDeliveriesPerCourier) {
             continue;
           }
 
-          // Isprobavamo svaku poziciju između dve uzastopne lokacije.
           for (
             let insertAfterIndex = 0;
             insertAfterIndex < targetRoute.length - 1;
@@ -206,15 +222,13 @@ const distance = provider
             const before = targetRoute[insertAfterIndex];
             const after = targetRoute[insertAfterIndex + 1];
 
-            // Promena udaljenosti pri ubacivanju u odredišnu rutu.
             const insertionDelta =
-              distance(before, delivery) +
-              distance(delivery, after) -
-              distance(before, after);
+              getMatrixCost(optimizationMatrix, before, delivery) +
+              getMatrixCost(optimizationMatrix, delivery, after) -
+              getMatrixCost(optimizationMatrix, before, after);
 
             const delta = removalDelta + insertionDelta;
 
-            // Pamtimo premeštanje koje daje najveće smanjenje.
             if (delta < bestDelta) {
               bestDelta = delta;
 
@@ -230,12 +244,10 @@ const distance = provider
       }
     }
 
-    // Nema premeštanja koje smanjuje kilometražu.
     if (bestMove === null) {
       break;
     }
 
-    // 4. Primeni najbolje premeštanje.
     const move = bestMove;
 
     const [delivery] = routes[move.sourceIndex].route.splice(
@@ -252,22 +264,22 @@ const distance = provider
     acceptedMoves++;
   }
 
-  // 5. Ažuriramo listu dostava i kilometražu za svakog kurira.
   const optimizedRoutes: CourierRoute[] = routes.map((courier) => ({
     ...courier,
     deliveries: courier.route.slice(1, -1),
-    totalDistance: routeDistance(courier.route),
+    totalDistance: routeCost(courier.route, distanceMatrix),
   }));
 
-  const optimizedDistance = optimizedRoutes.reduce(
-    (sum, courier) => sum + courier.totalDistance,
+  const optimizedCost = optimizedRoutes.reduce(
+    (sum, courier) =>
+      sum + routeCost(courier.route, optimizationMatrix),
     0
   );
 
   return {
     routes: optimizedRoutes,
-    initialDistance,
-    optimizedDistance,
+    initialCost,
+    optimizedCost,
     acceptedMoves,
   };
 }

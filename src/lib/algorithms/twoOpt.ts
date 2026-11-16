@@ -1,99 +1,92 @@
+
 import type { Location } from "@/src/data/mockData";
-import { calculateDistance } from "./distance";
+
+export type OptimizationMetric = "distance" | "duration";
 
 export interface TwoOptResult {
+  courierId: number;
+  deliveries: Location[];
   route: Location[];
-  initialDistance: number;
-  totalDistance: number;
+  initialCost: number;
+  totalCost: number;
   improvements: number;
 }
 
-function getRouteDistance(
-  route: Location[],
-  distance: (a: Location, b: Location) => number
-): number {
-  let total = 0;
-
-  for (let i = 0; i < route.length - 1; i++) {
-    total += distance(route[i], route[i + 1]);
-  }
-
-  return total;
-}
-
 export function optimizeRouteTwoOpt(
-  originalRoute: Location[],
-  maxIterations = 100,
-  distance: (a: Location, b: Location) => number = calculateDistance
+  route: Location[],
+  courierId: number,
+  costMatrix: number[][],
+  locations: Location[],
+  maxIterations = 100
 ): TwoOptResult {
-  if (!Number.isInteger(maxIterations) || maxIterations < 0) {
-    throw new Error("Broj iteracija mora biti nenegativan ceo broj.");
-  }
+  const getCost = (from: Location, to: Location): number => {
+    const fromIndex = locations.findIndex(
+      (location) => location.id === from.id
+    );
 
-  const route = [...originalRoute];
-  const initialDistance = getRouteDistance(route, distance);
-  const epsilon = 1e-9;
+    const toIndex = locations.findIndex(
+      (location) => location.id === to.id
+    );
+
+    if (fromIndex === -1 || toIndex === -1) {
+      throw new Error("Lokacija nije pronađena u matrici.");
+    }
+
+    return costMatrix[fromIndex][toIndex];
+  };
+
+  const calculateRouteCost = (currentRoute: Location[]): number => {
+    let total = 0;
+
+    for (let i = 0; i < currentRoute.length - 1; i++) {
+      total += getCost(currentRoute[i], currentRoute[i + 1]);
+    }
+
+    return total;
+  };
+
+  const initialCost = calculateRouteCost(route);
+
+  let bestRoute = [...route];
+  let bestCost = initialCost;
   let improvements = 0;
 
-  // Potrebne su najmanje dve dostave za promenu njihovog redosleda.
-  if (route.length < 4 || maxIterations === 0) {
-    return {
-      route,
-      initialDistance,
-      totalDistance: initialDistance,
-      improvements,
-    };
-  }
+  let improved = true;
+  let iterations = 0;
 
-  for (let iteration = 0; iteration < maxIterations; iteration++) {
-    let bestImprovement = epsilon;
-    let bestStart = -1;
-    let bestEnd = -1;
+  while (improved && iterations < maxIterations) {
+    improved = false;
+    iterations++;
 
-    // Prvi i poslednji element su skladište i ostaju fiksni.
-    for (let i = 1; i < route.length - 2; i++) {
-      for (let k = i + 1; k < route.length - 1; k++) {
-          const oldDistance =
-            distance(route[i - 1], route[i]) +
-            distance(route[k], route[k + 1]);
+    for (let i = 1; i < bestRoute.length - 2; i++) {
+      for (let j = i + 1; j < bestRoute.length - 1; j++) {
+        const candidate = [
+          ...bestRoute.slice(0, i),
+          ...bestRoute.slice(i, j + 1).reverse(),
+          ...bestRoute.slice(j + 1),
+        ];
 
-          const newDistance =
-            distance(route[i - 1], route[k]) +
-            distance(route[i], route[k + 1]);
+        const candidateCost = calculateRouteCost(candidate);
 
-        const improvement = oldDistance - newDistance;
-
-        if (improvement > bestImprovement) {
-          bestImprovement = improvement;
-          bestStart = i;
-          bestEnd = k;
+        if (candidateCost < bestCost) {
+          bestRoute = candidate;
+          bestCost = candidateCost;
+          improvements++;
+          improved = true;
         }
       }
     }
-
-    // Nema više zamena koje poboljšavaju rutu.
-    if (bestStart === -1) {
-      break;
-    }
-
-    // Obrni segment rute između izabranih pozicija.
-    const reversedSegment = route
-      .slice(bestStart, bestEnd + 1)
-      .reverse();
-
-    route.splice(
-      bestStart,
-      reversedSegment.length,
-      ...reversedSegment
-    );
-
-    improvements++;
   }
 
   return {
-    route,
-    initialDistance,
-    totalDistance: getRouteDistance(route, distance),
+    courierId,
+    deliveries: bestRoute.filter(
+      (location) => location.id !== route[0].id &&
+        location.id !== route[route.length - 1].id
+    ),
+    route: bestRoute,
+    initialCost: initialCost,
+    totalCost: bestCost,
     improvements,
   };
 }

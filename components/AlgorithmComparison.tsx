@@ -1,7 +1,15 @@
+import type { OptimizationMetric } from "@/src/lib/algorithms/twoOpt";
+import { formatMetric } from "@/src/lib/formatMetric";
+
 interface AlgorithmComparisonProps {
+  metric: OptimizationMetric;
   roadMatrixAvailable: boolean;
   balancedDistance: number;
   geographicDistance: number;
+  relocateDistance: number;
+  swapInitialCost: number;
+  swapOptimizedCost: number;
+  acceptedSwaps: number;
   optimizedDistance: number;
   relocateSaved: number;
   totalSavedVsBalanced: number;
@@ -14,12 +22,19 @@ interface AlgorithmComparisonProps {
     totalDistance: number;
     improvements: number;
   }[];
+  relocateAcceptedMoves: number;
 }
 
+
 export default function AlgorithmComparison({
+  metric,
   roadMatrixAvailable,
   balancedDistance,
   geographicDistance,
+  relocateDistance,
+  swapInitialCost,
+  swapOptimizedCost,
+  acceptedSwaps,
   optimizedDistance,
   relocateSaved,
   totalSavedVsBalanced,
@@ -27,7 +42,12 @@ export default function AlgorithmComparison({
   twoOptSaved,
   twoOptImprovements,
   twoOptResults,
+  relocateAcceptedMoves,
 }: AlgorithmComparisonProps) {
+  const isDistance = metric === "distance";
+
+  const swapSaved = swapInitialCost - swapOptimizedCost;
+
   return (
     <section className="space-y-5">
       <div>
@@ -36,24 +56,25 @@ export default function AlgorithmComparison({
         </h2>
 
         <p className="mt-1 text-sm text-slate-400">
-          {roadMatrixAvailable
-            ? "Ukupna udaljenost po putnoj mreži za isti skup dostava."
-            : "Ukupna vazdušna udaljenost za isti skup dostava."}
+          {isDistance
+            ? roadMatrixAvailable
+              ? "Ukupna udaljenost po putnoj mreži za isti skup dostava."
+              : "Ukupna vazdušna udaljenost za isti skup dostava."
+            : "Poređenje redosleda obilaska prema procenjenom vremenu vožnje."}
         </p>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <article className="rounded-xl border border-slate-800 bg-slate-900 p-5">
           <p className="text-sm text-slate-400">
             1. Balansirana raspodela
           </p>
-
           <p className="mt-2 text-2xl font-bold">
-            {balancedDistance.toFixed(2)} km
+            {formatMetric(balancedDistance, metric)}
           </p>
-
           <p className="mt-2 text-sm text-slate-400">
-            Dostave se raspoređuju približno ravnomerno po broju.
+            Ravnomerna raspodela dostava po broju.
           </p>
         </article>
 
@@ -61,28 +82,56 @@ export default function AlgorithmComparison({
           <p className="text-sm text-slate-400">
             2. Geografska raspodela
           </p>
-
           <p className="mt-2 text-2xl font-bold text-blue-400">
-            {geographicDistance.toFixed(2)} km
+            {formatMetric(geographicDistance, metric)}
           </p>
-
           <p className="mt-2 text-sm text-slate-400">
-            Dostave se grupišu prema geografskoj blizini.
+            Grupisanje dostava prema geografskoj blizini.
+          </p>
+        </article>
+
+        <article className="rounded-xl border border-slate-800 bg-slate-900 p-5">
+          <p className="text-sm text-slate-400">
+            3. Nakon Relocate
+          </p>
+          <p className="mt-2 text-2xl font-bold text-cyan-400">
+            {formatMetric(relocateDistance, metric)}
+          </p>
+          <p className="mt-2 text-sm text-slate-400">
+            Ušteda: {formatMetric(relocateSaved, metric)}
+          </p>
+          <p className="mt-1 text-sm text-slate-400">
+            Prihvaćena premeštanja: {relocateAcceptedMoves}
+          </p>
+        </article>
+
+        <article className="rounded-xl border border-slate-800 bg-slate-900 p-5">
+          <p className="text-sm text-slate-400">
+            4. Nakon Swap
+          </p>
+          <p className="mt-2 text-2xl font-bold text-orange-400">
+            {formatMetric(swapOptimizedCost, metric)}
+          </p>
+          <p className="mt-2 text-sm text-slate-400">
+            Ušteda: {formatMetric(swapInitialCost - swapOptimizedCost, metric)}
+          </p>
+          <p className="mt-1 text-sm text-slate-400">
+            Prihvaćene zamene: {acceptedSwaps}
           </p>
         </article>
 
         <article className="rounded-xl border border-emerald-900 bg-emerald-950/30 p-5">
           <p className="text-sm text-slate-400">
-            3. Geografska + relocate
+            5. Nakon 2-opt
           </p>
-
           <p className="mt-2 text-2xl font-bold text-emerald-400">
-            {optimizedDistance.toFixed(2)} km
+            {formatMetric(optimizedDistance, metric)}
           </p>
-
-          <p className="mt-2 text-sm text-emerald-400">
-            {relocateSaved.toFixed(2)} km manje od početne geografske
-            raspodele
+          <p className="mt-2 text-sm text-slate-400">
+            Ušteda: {formatMetric(twoOptSaved, metric)}
+          </p>
+          <p className="mt-1 text-sm text-slate-400">
+            Poboljšanja: {twoOptImprovements}
           </p>
         </article>
       </div>
@@ -93,42 +142,22 @@ export default function AlgorithmComparison({
             <h3 className="font-semibold">
               Ukupno poboljšanje u odnosu na balansiranu raspodelu
             </h3>
-
             <p className="mt-1 text-sm text-slate-400">
-              Poređenje početnog pristupa sa geografskom raspodelom i
-              relocate optimizacijom.
+              Ušteda nakon svih faza optimizacije.
             </p>
           </div>
 
           <div className="text-right">
             <p className="text-2xl font-bold text-emerald-400">
-              {totalSavedVsBalanced.toFixed(2)} km
+              {formatMetric(totalSavedVsBalanced, metric)}
             </p>
-
             <p className="text-sm text-emerald-400">
               {totalSavedVsBalancedPercent.toFixed(2)}% manje
             </p>
           </div>
         </div>
       </article>
-
-      <article className="rounded-xl border border-purple-900 bg-purple-950/30 p-5">
-        <p className="text-sm text-slate-400">
-          4. Relocate + 2-opt
-        </p>
-
-        <p className="mt-2 text-2xl font-bold text-purple-400">
-          {optimizedDistance.toFixed(2)} km
-        </p>
-
-        <p className="mt-2 text-sm text-slate-300">
-          Dodatna ušteda nakon relocate: {twoOptSaved.toFixed(2)} km
-        </p>
-
-        <p className="mt-1 text-sm text-slate-400">
-          Prihvaćena poboljšanja redosleda: {twoOptImprovements}
-        </p>
-      </article>
+    </>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         {twoOptResults.map((courier) => (
@@ -143,17 +172,15 @@ export default function AlgorithmComparison({
             <p className="mt-3 text-sm text-slate-400">
               Pre 2-opt
             </p>
-
             <p className="text-lg font-medium">
-              {courier.initialDistance.toFixed(2)} km
+              {formatMetric(courier.initialDistance, metric)}
             </p>
 
             <p className="mt-3 text-sm text-slate-400">
               Posle 2-opt
             </p>
-
             <p className="text-lg font-medium text-purple-400">
-              {courier.totalDistance.toFixed(2)} km
+              {formatMetric(courier.totalDistance, metric)}
             </p>
 
             <p className="mt-3 text-sm text-slate-400">
