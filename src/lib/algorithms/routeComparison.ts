@@ -15,14 +15,14 @@ export function compareRoutes(
   deliveries: Location[],
   optimizedRoute: Location[]
 ): RouteComparison {
-  // Početna ruta prati redosled adresa iz mockData.ts.
+  // Starting route includes warehouse at the beginning and end.
   const initialRoute = [
     warehouse,
     ...deliveries,
     warehouse,
   ];
 
-  // Računamo ukupnu udaljenost rute, uključujući povratak u magacin.
+  // Calculate the total distance of the route, including the return to the warehouse.
   function calculateRouteDistance(route: Location[]): number {
     let totalDistance = 0;
 

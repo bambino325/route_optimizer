@@ -11,11 +11,17 @@ interface OSRMTableResponse {
   durations?: (number | null)[][];
 }
 
+const OSRM_BASE_URL = process.env.NEXT_PUBLIC_OSRM_BASE_URL;
+
 export async function buildRoadDistanceMatrix(
   locations: Location[]
 ): Promise<RoadDistanceMatrix> {
   if (locations.length < 2) {
-    throw new Error("Potrebne su najmanje dve lokacije.");
+    throw new Error("Atleast 2 locations are required.");
+  }
+
+  if (!OSRM_BASE_URL) {
+    throw new Error("OSRM_BASE_URL not configured.");
   }
 
   const coordinates = locations
@@ -23,13 +29,13 @@ export async function buildRoadDistanceMatrix(
     .join(";");
 
   const url =
-    `https://router.project-osrm.org/table/v1/driving/${coordinates}` +
+    `${OSRM_BASE_URL}/table/v1/driving/${coordinates}` +
     "?annotations=distance,duration";
 
   const response = await fetch(url, { cache: "no-store" });
 
   if (!response.ok) {
-    throw new Error(`OSRM zahtev nije uspeo: HTTP ${response.status}`);
+    throw new Error(`OSRM request failed: HTTP ${response.status}`);
   }
 
   const data = (await response.json()) as OSRMTableResponse;
@@ -39,13 +45,13 @@ export async function buildRoadDistanceMatrix(
     !data.distances ||
     !data.durations
   ) {
-    throw new Error(`OSRM nije vratio matricu: ${data.code}`);
+    throw new Error(`OSRM did not return a distance matrix: ${data.code}`);
   }
 
   const distances = data.distances.map((row) =>
     row.map((distance) => {
       if (distance === null || !Number.isFinite(distance)) {
-        throw new Error("Nije pronađena putna ruta između lokacija.");
+        throw new Error("No distance found between locations.");
       }
 
       return distance / 1000;
@@ -55,7 +61,7 @@ export async function buildRoadDistanceMatrix(
   const durations = data.durations.map((row) =>
     row.map((duration) => {
       if (duration === null || !Number.isFinite(duration)) {
-        throw new Error("Nije pronađeno vreme putovanja između lokacija.");
+        throw new Error("No travel time found between locations.");
       }
 
       return duration;

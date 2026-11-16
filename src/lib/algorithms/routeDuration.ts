@@ -1,8 +1,8 @@
 import type { Location } from "@/src/data/mockData";
 
 /**
- * Računa procenjeno vreme vožnje duž zadate rute.
- * durations matrica sadrži vremena u sekundama.
+ * Calculates the estimated travel time along a given route.
+ * The durations matrix contains times in seconds.
  */
 export function calculateRouteDuration(
   route: Location[],
@@ -21,7 +21,7 @@ export function calculateRouteDuration(
     );
 
     if (fromIndex === -1 || toIndex === -1) {
-      throw new Error("Lokacija iz rute nije pronađena u matrici.");
+      throw new Error("Location from the route is not found in the matrix.");
     }
 
     totalDuration += durations[fromIndex][toIndex];

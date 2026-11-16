@@ -1,5 +1,6 @@
 import type { OptimizationMetric } from "@/src/lib/algorithms/twoOpt";
 import { formatMetric } from "@/src/lib/formatMetric";
+import AlgorithmInfo from "@/components/AlgorithmInfo";
 
 interface AlgorithmComparisonProps {
   metric: OptimizationMetric;
@@ -52,15 +53,15 @@ export default function AlgorithmComparison({
     <section className="space-y-5">
       <div>
         <h2 className="text-xl font-semibold">
-          Poređenje algoritama
+          Algorithm Comparison
         </h2>
 
         <p className="mt-1 text-sm text-slate-400">
           {isDistance
             ? roadMatrixAvailable
-              ? "Ukupna udaljenost po putnoj mreži za isti skup dostava."
-              : "Ukupna vazdušna udaljenost za isti skup dostava."
-            : "Poređenje redosleda obilaska prema procenjenom vremenu vožnje."}
+              ? "Total distance on the road network for the same set of deliveries."
+              : "Total aerial distance for the same set of deliveries."
+            : "Comparison of delivery order based on estimated travel time."}
         </p>
       </div>
 
@@ -68,70 +69,105 @@ export default function AlgorithmComparison({
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <article className="rounded-xl border border-slate-800 bg-slate-900 p-5">
           <p className="text-sm text-slate-400">
-            1. Balansirana raspodela
+            1. Balanced Distribution
           </p>
+
+            <AlgorithmInfo
+              title="Balanced Distribution"
+              description="Distributes deliveries as evenly as possible among available couriers based on the number of deliveries."
+              details="This is the baseline scenario. It does not directly optimize geographical distance or travel time."
+            />
+
           <p className="mt-2 text-2xl font-bold">
             {formatMetric(balancedDistance, metric)}
           </p>
           <p className="mt-2 text-sm text-slate-400">
-            Ravnomerna raspodela dostava po broju.
+            Balanced distribution of deliveries by number.
           </p>
         </article>
 
         <article className="rounded-xl border border-slate-800 bg-slate-900 p-5">
           <p className="text-sm text-slate-400">
-            2. Geografska raspodela
+            2. Geographical Distribution
           </p>
+
+            <AlgorithmInfo
+              title="Geographic Distribution"
+              description="Groups geographically close delivery locations and assigns them to couriers to reduce unnecessary travel between distant areas."
+              details="Uses location distances to generate an initial assignment. This is a heuristic approach and does not guarantee a globally optimal distribution."
+            />
+
           <p className="mt-2 text-2xl font-bold text-blue-400">
             {formatMetric(geographicDistance, metric)}
           </p>
           <p className="mt-2 text-sm text-slate-400">
-            Grupisanje dostava prema geografskoj blizini.
+            Grouping deliveries by geographical proximity.
           </p>
         </article>
 
         <article className="rounded-xl border border-slate-800 bg-slate-900 p-5">
           <p className="text-sm text-slate-400">
-            3. Nakon Relocate
+            3. After Relocate
           </p>
+
+            <AlgorithmInfo
+              title="Relocate"
+              description="Moves individual deliveries between couriers and tests different insertion positions to reduce the overall fleet cost."
+              details="A move is accepted only if it improves the total objective while respecting delivery assignment constraints."
+            />
+
           <p className="mt-2 text-2xl font-bold text-cyan-400">
             {formatMetric(relocateDistance, metric)}
           </p>
           <p className="mt-2 text-sm text-slate-400">
-            Ušteda: {formatMetric(relocateSaved, metric)}
+            Savings: {formatMetric(relocateSaved, metric)}
           </p>
           <p className="mt-1 text-sm text-slate-400">
-            Prihvaćena premeštanja: {relocateAcceptedMoves}
+            Accepted Relocations: {relocateAcceptedMoves}
           </p>
         </article>
 
         <article className="rounded-xl border border-slate-800 bg-slate-900 p-5">
           <p className="text-sm text-slate-400">
-            4. Nakon Swap
+            4. After Swap
           </p>
+
+            <AlgorithmInfo
+                title="Swap"
+                description="Exchanges delivery locations between different couriers to improve the overall fleet assignment."
+                details="A swap is accepted only when it reduces the total fleet cost. Unlike Relocate, it exchanges two deliveries rather than moving one delivery independently."
+              />
+
           <p className="mt-2 text-2xl font-bold text-orange-400">
             {formatMetric(swapOptimizedCost, metric)}
           </p>
           <p className="mt-2 text-sm text-slate-400">
-            Ušteda: {formatMetric(swapInitialCost - swapOptimizedCost, metric)}
+            Savings: {formatMetric(swapInitialCost - swapOptimizedCost, metric)}
           </p>
           <p className="mt-1 text-sm text-slate-400">
-            Prihvaćene zamene: {acceptedSwaps}
+            Accepted Swaps: {acceptedSwaps}
           </p>
         </article>
 
         <article className="rounded-xl border border-emerald-900 bg-emerald-950/30 p-5">
           <p className="text-sm text-slate-400">
-            5. Nakon 2-opt
+            5. After 2-opt
           </p>
+
+            <AlgorithmInfo
+                title="2-opt"
+                description="Improves each courier's route by reversing segments of the delivery sequence and evaluating alternative visiting orders."
+                details="Optimizes the route order without changing delivery assignments. The warehouse remains the starting and ending point."
+              />
+
           <p className="mt-2 text-2xl font-bold text-emerald-400">
             {formatMetric(optimizedDistance, metric)}
           </p>
           <p className="mt-2 text-sm text-slate-400">
-            Ušteda: {formatMetric(twoOptSaved, metric)}
+            Savings: {formatMetric(twoOptSaved, metric)}
           </p>
           <p className="mt-1 text-sm text-slate-400">
-            Poboljšanja: {twoOptImprovements}
+            Improvements: {twoOptImprovements}
           </p>
         </article>
       </div>
@@ -140,10 +176,10 @@ export default function AlgorithmComparison({
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h3 className="font-semibold">
-              Ukupno poboljšanje u odnosu na balansiranu raspodelu
+              Total Improvement vs. Balanced Distribution
             </h3>
             <p className="mt-1 text-sm text-slate-400">
-              Ušteda nakon svih faza optimizacije.
+              Savings after all optimization phases.
             </p>
           </div>
 
@@ -152,7 +188,7 @@ export default function AlgorithmComparison({
               {formatMetric(totalSavedVsBalanced, metric)}
             </p>
             <p className="text-sm text-emerald-400">
-              {totalSavedVsBalancedPercent.toFixed(2)}% manje
+              {totalSavedVsBalancedPercent.toFixed(2)}% less
             </p>
           </div>
         </div>
@@ -166,25 +202,25 @@ export default function AlgorithmComparison({
             className="rounded-xl border border-slate-800 bg-slate-900 p-5"
           >
             <h3 className="font-semibold">
-              Kurir {courier.courierId}
+              Courier {courier.courierId}
             </h3>
 
             <p className="mt-3 text-sm text-slate-400">
-              Pre 2-opt
+              Before 2-opt
             </p>
             <p className="text-lg font-medium">
               {formatMetric(courier.initialDistance, metric)}
             </p>
 
             <p className="mt-3 text-sm text-slate-400">
-              Posle 2-opt
+              After 2-opt
             </p>
             <p className="text-lg font-medium text-purple-400">
               {formatMetric(courier.totalDistance, metric)}
             </p>
 
             <p className="mt-3 text-sm text-slate-400">
-              Prihvaćena poboljšanja: {courier.improvements}
+              Accepted Improvements: {courier.improvements}
             </p>
           </article>
         ))}

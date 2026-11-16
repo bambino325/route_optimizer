@@ -53,7 +53,7 @@ export function nearestNeighbor(
     currentIndex = nearestIndex;
   }
 
-  // Povratak u magacin (indeks 0).
+  // Back to the warehouse (index 0).
   totalDistance += distanceMatrix[currentIndex][0];
   route.push(locations[0]);
 

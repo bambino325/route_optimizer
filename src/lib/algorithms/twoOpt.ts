@@ -1,4 +1,3 @@
-
 import type { Location } from "@/src/data/mockData";
 
 export type OptimizationMetric = "distance" | "duration";
@@ -29,7 +28,7 @@ export function optimizeRouteTwoOpt(
     );
 
     if (fromIndex === -1 || toIndex === -1) {
-      throw new Error("Lokacija nije pronađena u matrici.");
+      throw new Error("Location is not found in the matrix.");
     }
 
     return costMatrix[fromIndex][toIndex];

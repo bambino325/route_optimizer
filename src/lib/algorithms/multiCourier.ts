@@ -28,7 +28,7 @@ function createDistanceLookup(provider: DistanceProvider) {
 
     if (aIndex === undefined || bIndex === undefined) {
       throw new Error(
-        "Lokacija nije pronađena u matrici udaljenosti."
+        "Location not found in distance matrix."
       );
     }
 
@@ -36,7 +36,7 @@ function createDistanceLookup(provider: DistanceProvider) {
 
     if (distance === undefined || !Number.isFinite(distance)) {
       throw new Error(
-        "Neispravna vrednost u matrici udaljenosti."
+        "Invalid value in distance matrix."
       );
     }
 
@@ -92,7 +92,7 @@ export function optimizeCourierAssignments(
   maxIterations = 100
 ): AssignmentOptimizationResult {
   if (!Number.isInteger(maxIterations) || maxIterations < 0) {
-    throw new Error("Broj iteracija mora biti nenegativan ceo broj.");
+    throw new Error("Number of iterations must be a non-negative integer.");
   }
 
   if (initialRoutes.length === 0) {
@@ -117,13 +117,13 @@ export function optimizeCourierAssignments(
     const toIndex = indexById.get(to.id);
 
     if (fromIndex === undefined || toIndex === undefined) {
-      throw new Error("Lokacija nije pronađena u matrici.");
+      throw new Error("Location not found in matrix.");
     }
 
     const value = matrix[fromIndex]?.[toIndex];
 
     if (value === undefined || !Number.isFinite(value)) {
-      throw new Error("Neispravna vrednost u matrici troškova.");
+      throw new Error("Invalid value in cost matrix.");
     }
 
     return value;
@@ -285,7 +285,7 @@ export function optimizeCourierAssignments(
 }
 
 
-// STARI ALGORITAM: raspodela približno jednakog broja dostava.
+// OLD Algorithm: Simple round-robin assignment without optimization
 export function optimizeMultipleCouriers(
   warehouse: Location,
   deliveries: Location[],
@@ -343,7 +343,7 @@ export function optimizeMultipleCouriersGeographically(
     deliveries.length / courierCount
   );
 
-  // 1. Biramo geografski udaljene početne tačke.
+  // 1. Choose initial "seed" deliveries for each courier using a farthest-point strategy.
   const seeds: Location[] = [deliveries[0]];
   const selectedIds = new Set<number>([deliveries[0].id]);
 
@@ -370,14 +370,14 @@ export function optimizeMultipleCouriersGeographically(
     selectedIds.add(farthestDelivery.id);
   }
 
-  // Svaki kurir dobija jednu početnu dostavu.
+  // Every courier starts with one of the seed deliveries.
   const assignments: Location[][] = Array.from(
     { length: courierCount },
     (_, index) => (index < seeds.length ? [seeds[index]] : [])
   );
 
-  // 2. Prvo obrađujemo dostave koje su najudaljenije
-  // od svoje najbliže početne tačke.
+  // 2. Find remaining deliveries and sort them by 
+  //    distance to the nearest seed, descending.
   const remainingDeliveries = deliveries
     .filter((delivery) => !selectedIds.has(delivery.id))
     .sort((a, b) => {
@@ -392,8 +392,8 @@ export function optimizeMultipleCouriersGeographically(
       return distanceB - distanceA;
     });
 
-  // 3. Dodeljujemo dostavu najbližem kuriru
-  // koji još ima slobodan kapacitet.
+  // 3. Assign each remaining delivery to the nearest courier 
+  // that has not exceeded the maximum number of deliveries.
   for (const delivery of remainingDeliveries) {
     const candidateCouriers = assignments
       .map((assignedDeliveries, index) => ({
@@ -412,15 +412,15 @@ export function optimizeMultipleCouriersGeographically(
 
     if (candidateCouriers.length === 0) {
       throw new Error(
-        "Nije pronađen kurir sa slobodnim kapacitetom."
+        "No courier with available capacity found."
       );
     }
 
     assignments[candidateCouriers[0].index].push(delivery);
   }
 
-  // 4. Optimizujemo redosled obilaska koristeći
-  // istu vrstu udaljenosti kao i pri raspodeli.
+  // 4. Optionally, you could optimize each courier's route 
+  //    using the nearest neighbor heuristic or another routing algorithm.
   return buildCourierRoutes(
     warehouse,
     assignments,
@@ -430,6 +430,6 @@ export function optimizeMultipleCouriersGeographically(
 
 function validateCourierCount(courierCount: number): void {
   if (!Number.isInteger(courierCount) || courierCount < 1) {
-    throw new Error("Broj kurira mora biti pozitivan ceo broj.");
+    throw new Error("Number of couriers must be a positive integer.");
   }
 }

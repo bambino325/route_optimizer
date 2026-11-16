@@ -131,20 +131,6 @@ const twoOptResults = useMemo(
   );
 
 
-
-  
-  // const twoOptInitialCost = twoOptResults.reduce(
-  //   (sum, result) => sum + result.initialCost,
-  //   0
-  // );
-
-  // const twoOptFinalCost = twoOptResults.reduce(
-  //   (sum, result) => sum + result.totalCost,
-  //   0
-  // );
-
-  // const twoOptSaved = twoOptInitialCost - twoOptFinalCost;
-
   const twoOptImprovements = twoOptResults.reduce(
     (sum, result) => sum + result.improvements,
     0
@@ -154,13 +140,6 @@ const twoOptResults = useMemo(
     (sum, courier) => sum + courier.totalDistance,
     0
   );
-
-  // const totalSavedVsBalanced = balancedDistance - optimizedDistance;
-
-  // const totalSavedVsBalancedPercent =
-  //   balancedDistance > 0
-  //     ? (totalSavedVsBalanced / balancedDistance) * 100
-  //     : 0;
 
   const timeEstimates: RouteTimeEstimate[] = useMemo(() => {
     if (!durationMatrix) return [];
@@ -198,7 +177,7 @@ const twoOptResults = useMemo(
           setRoadRoutes(results);
         }
       } catch (error) {
-        console.error("Greška pri učitavanju putanja:", error);
+        console.error("Error occurred while loading routes:", error);
 
         const fallback = optimizedRoutes.map((courier) => ({
           courierId: courier.courierId,
@@ -288,61 +267,61 @@ const twoOptComparison = twoOptResults.map((result) => ({
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <article className="rounded-xl border border-slate-800 bg-slate-900 p-5">
           <p className="text-sm text-slate-400">
-            Trošak nakon Relocate
+            Final Optimized Result
           </p>
           <p className="mt-2 text-3xl font-bold">
-            {formatMetric(relocateCost, metric)}
+            {formatMetric(twoOptFinalCost, metric)}
           </p>
           <p className="mt-2 text-sm text-emerald-400">
-            ↓ {relocateSavedPercent.toFixed(2)}% nakon Relocate
+            ↓ {totalSavedVsBalancedPercent.toFixed(2)}% vs. Balanced Distribution
           </p>
         </article>
 
         <article className="rounded-xl border border-slate-800 bg-slate-900 p-5">
           <p className="text-sm text-slate-400">
-            Ukupan broj dostava
+            Total Deliveries
           </p>
           <p className="mt-2 text-3xl font-bold">
             {totalDeliveries}
           </p>
           <p className="mt-2 text-sm text-slate-400">
-            Sve dodeljene lokacije
+            All Assigned Locations
           </p>
         </article>
 
         <article className="rounded-xl border border-slate-800 bg-slate-900 p-5">
           <p className="text-sm text-slate-400">
-            Aktivni kuriri
+            Active Couriers
           </p>
           <p className="mt-2 text-3xl font-bold">
             {initialRoutes.length}
           </p>
           <p className="mt-2 text-sm text-slate-400">
-            Planirane dostavne rute
+            Planned Delivery Routes
           </p>
         </article>
 
         <article className="rounded-xl border border-slate-800 bg-slate-900 p-5">
           <p className="text-sm text-slate-400">
-            Prihvaćena premeštanja
+            Accepted Relocations
           </p>
           <p className="mt-2 text-3xl font-bold">
             {relocateResult.acceptedMoves}
           </p>
           <p className="mt-2 text-sm text-slate-400">
-            Relocate optimizacija
+            Relocate Optimization
           </p>
         </article>
       </section>
 
       <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
         <h2 className="text-lg font-semibold">
-          Kriterijum optimizacije
+          Optimization Criterion
         </h2>
 
         <p className="mt-1 text-sm text-slate-400">
-          Izaberi da li 2-opt treba da minimizuje ukupnu udaljenost
-          ili procenjeno vreme vožnje.
+          Select whether 2-opt should minimize the total distance
+          or the estimated travel time.
         </p>
 
         <div className="mt-4 flex flex-wrap gap-3">
@@ -355,7 +334,7 @@ const twoOptComparison = twoOptResults.map((result) => ({
                 : "border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700"
             }`}
           >
-            Najkraća udaljenost
+            Shortest Distance
           </button>
 
           <button
@@ -368,85 +347,33 @@ const twoOptComparison = twoOptResults.map((result) => ({
                 : "border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700"
             }`}
           >
-            Najkraće vreme
+            Shortest Duration
           </button>
         </div>
 
         {!durationMatrix && (
           <p className="mt-3 text-sm text-amber-400">
-            Optimizacija po vremenu nije dostupna jer OSRM matrica
-            trajanja nije učitana.
+            Optimization by duration is not available because the OSRM matrix
+            of travel times is not loaded.
           </p>
         )}
 
         <p className="mt-3 text-sm text-slate-400">
-          Trenutni kriterijum:{" "}
+          Current Criterion:{" "}
           <span className="font-medium text-white">
             {metric === "distance"
-              ? "minimalna udaljenost"
-              : "minimalno vreme vožnje"}
+              ? "shortest distance"
+              : "shortest travel time"}
           </span>
         </p>
       </section>
-
-
-    <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-      <h2 className="text-lg font-semibold">
-        Swap optimizacija
-      </h2>
-
-      <p className="mt-1 text-sm text-slate-400">
-        Zamena dostava između različitih kurira radi smanjenja
-        ukupnog troška flote.
-      </p>
-
-      <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div className="rounded-lg bg-slate-800 p-4">
-          <p className="text-sm text-slate-400">
-            Trošak pre Swap-a
-          </p>
-          <p className="mt-1 text-xl font-semibold">
-            {formatMetric(swapResult.initialCost, metric)}
-          </p>
-        </div>
-
-        <div className="rounded-lg bg-slate-800 p-4">
-          <p className="text-sm text-slate-400">
-            Trošak nakon Swap-a
-          </p>
-          <p className="mt-1 text-xl font-semibold">
-            {formatMetric(swapResult.optimizedCost, metric)}
-          </p>
-        </div>
-
-        <div className="rounded-lg bg-slate-800 p-4">
-          <p className="text-sm text-slate-400">
-            Prihvaćene zamene
-          </p>
-          <p className="mt-1 text-xl font-semibold">
-            {swapResult.acceptedSwaps}
-          </p>
-        </div>
-      </div>
-
-      <p className="mt-3 text-sm text-slate-400">
-        Poboljšanje:
-        {" "}
-        <span className="font-medium text-emerald-400">
-          {formatMetric(
-            swapResult.initialCost - swapResult.optimizedCost,
-            metric
-          )}
-        </span>
-      </p>
-    </section>
 
 
       <Map routes={optimizedRoutes} roadRoutes={roadRoutes} />
 
       {loadingRoutes && (
         <p className="text-sm text-slate-400">
-          Ažuriranje putanja na mapi...
+          Updating routes on the map...
         </p>
       )}
 

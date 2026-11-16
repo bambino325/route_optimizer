@@ -18,7 +18,7 @@ interface LeafletMapProps {
   roadRoutes: RoadMapRoute[];
   }
 
-// Funkcija koja generiše SVG pin bilo koje boje
+// Function to create a custom colored icon for the warehouse and delivery locations
 const createColorIcon = (color: string) => {
   return L.divIcon({
     className: "custom-svg-marker",
@@ -63,9 +63,9 @@ function createNumberedIcon(number: number, color: string) {
 
 
 
-const redIcon = createColorIcon("#ef4444");  // Crvena za magacin
-const blueIcon = createColorIcon("#3b82f6"); // Plava za dostave
-// const greenIcon = createColorIcon("#10b981"); // Zelena za dostave
+const redIcon = createColorIcon("#ef4444");  // Red for warehouse
+const blueIcon = createColorIcon("#3b82f6"); // Blue for deliveries
+// const greenIcon = createColorIcon("#10b981"); // Green for deliveries
 
 
 
@@ -74,9 +74,9 @@ export default function LeafletMap({ routes, roadRoutes }: LeafletMapProps) {
     useState<number | null>(null);
 
   const routeColors = [
-    "#2563eb", // plava
-    "#dc2626", // crvena
-    "#16a34a", // zelena
+    "#2563eb", // blue
+    "#dc2626", // red
+    "#16a34a", // green
     "#f59e0b",
     "#8b5cf6",
   ];
@@ -93,7 +93,7 @@ export default function LeafletMap({ routes, roadRoutes }: LeafletMapProps) {
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
 
-        {/* Magacin */}
+        {/* Warehouse */}
         <Marker
           position={[warehouse.lat, warehouse.lng]}
           icon={redIcon}
@@ -102,9 +102,9 @@ export default function LeafletMap({ routes, roadRoutes }: LeafletMapProps) {
         </Marker>
 
         
-          {/* Numerisane dostave za svakog kurira */}
+          {/* Numbered deliveries for each courier */}
           {routes.map((courier, courierIndex) => {
-            // Ako je izabran jedan kurir, prikazujemo samo njegove markere.
+            // If a specific courier is selected, only show their markers.
             if (
               selectedCourierId !== null &&
               selectedCourierId !== courier.courierId
@@ -115,8 +115,8 @@ export default function LeafletMap({ routes, roadRoutes }: LeafletMapProps) {
             const color =
               routeColors[courierIndex % routeColors.length];
 
-            // Prvi i poslednji element su magacin.
-            // Između njih su adrese koje kurir obilazi.
+            // First and last elements are the warehouse.
+            // Between them are the addresses that the courier visits.
             const deliveryStops = courier.route.slice(1, -1);
 
             return deliveryStops.map((location, stopIndex) => (
@@ -126,9 +126,9 @@ export default function LeafletMap({ routes, roadRoutes }: LeafletMapProps) {
                 icon={createNumberedIcon(stopIndex + 1, color)}
               >
                 <Popup>
-                  <strong>Kurir {courier.courierId}</strong>
+                  <strong>Courier {courier.courierId}</strong>
                   <br />
-                  Dostava broj {stopIndex + 1}
+                  Delivery number {stopIndex + 1}
                   <br />
                   {location.name}
                 </Popup>
@@ -138,7 +138,7 @@ export default function LeafletMap({ routes, roadRoutes }: LeafletMapProps) {
 
 
 
-        {/* Rute kurira - putanje prate puteve iz OSRM-a */}
+        {/* Road Routes */}
         {roadRoutes.map((roadRoute) => {
           if (
             selectedCourierId !== null &&
@@ -167,7 +167,7 @@ export default function LeafletMap({ routes, roadRoutes }: LeafletMapProps) {
 
       </MapContainer>
 
-      {/* Legenda i izbor kurira */}
+      {/* Legend and Courier Selection */}
       <div
         style={{
           display: "flex",
@@ -187,7 +187,7 @@ export default function LeafletMap({ routes, roadRoutes }: LeafletMapProps) {
             fontWeight: selectedCourierId === null ? "bold" : "normal",
           }}
         >
-          Svi kuriri
+          All Couriers
         </button>
 
         {routes.map((courier, index) => {
@@ -228,9 +228,9 @@ export default function LeafletMap({ routes, roadRoutes }: LeafletMapProps) {
               />
 
               <span>
-                Kurir {courier.courierId}
+                Courier {courier.courierId}
                 {" · "}
-                {courier.deliveries.length} dostava
+                {courier.deliveries.length} deliveries
                 {" · "}
                 {courier.totalDistance.toFixed(2)} km
               </span>

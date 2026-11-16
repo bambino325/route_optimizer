@@ -35,12 +35,12 @@ export default function CourierRouteCards({
     <section className="space-y-4">
       <div>
         <h2 className="text-xl font-semibold">
-          Plan dostava po kuriru
+          Courier Delivery Plan
         </h2>
 
         <p className="mt-1 text-sm text-slate-400">
-          Kilometraža uključuje polazak iz skladišta i povratak u njega.
-          Vreme je procena i obuhvata vožnju i obradu dostava (prosečno 4 min).
+          Distance includes the trip from the warehouse and back.
+          Time is an estimate and includes driving and delivery processing (average 4 min).
         </p>
       </div>
 
@@ -58,11 +58,11 @@ export default function CourierRouteCards({
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h3 className="font-semibold">
-                    Kurir {courier.courierId}
+                    Courier {courier.courierId}
                   </h3>
 
                   <p className="mt-1 text-sm text-slate-400">
-                    {courier.deliveries.length} dostava
+                    {courier.deliveries.length} deliveries
                   </p>
                 </div>
 
@@ -75,7 +75,7 @@ export default function CourierRouteCards({
                 <div className="mt-4 grid grid-cols-2 gap-3">
                   <div className="rounded-lg bg-slate-800/70 p-3">
                     <p className="text-xs text-slate-400">
-                      Vreme vožnje
+                      Driving Time
                     </p>
                     <p className="mt-1 font-semibold">
                       {formatDuration(time.drivingMinutes)}
@@ -84,7 +84,7 @@ export default function CourierRouteCards({
 
                   <div className="rounded-lg bg-slate-800/70 p-3">
                     <p className="text-xs text-slate-400">
-                      Obrada dostava
+                      Delivery Processing
                     </p>
                     <p className="mt-1 font-semibold">
                       {formatDuration(time.serviceMinutes)}
@@ -93,7 +93,7 @@ export default function CourierRouteCards({
 
                   <div className="col-span-2 rounded-lg border border-blue-900 bg-blue-950/40 p-3">
                     <p className="text-xs text-blue-300">
-                      Ukupno procenjeno trajanje
+                      Total Estimated Duration
                     </p>
                     <p className="mt-1 text-xl font-bold text-blue-300">
                       {formatDuration(time.totalMinutes)}
@@ -104,7 +104,7 @@ export default function CourierRouteCards({
 
               <div className="mt-5">
                 <h4 className="mb-3 text-sm font-medium text-slate-300">
-                  Redosled obilaska
+                  Route Order
                 </h4>
 
                 <ol className="space-y-3">
@@ -137,13 +137,13 @@ export default function CourierRouteCards({
 
                           {index === 0 && (
                             <span className="ml-2 text-xs text-slate-500">
-                              Polazak
+                              Start
                             </span>
                           )}
 
                           {index === courier.route.length - 1 && (
                             <span className="ml-2 text-xs text-slate-500">
-                              Povratak
+                              Return
                             </span>
                           )}
                         </span>

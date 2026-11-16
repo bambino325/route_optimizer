@@ -23,13 +23,13 @@ function createCostLookup(
     const toIndex = indexById.get(to.id);
 
     if (fromIndex === undefined || toIndex === undefined) {
-      throw new Error("Lokacija nije pronađena u matrici.");
+      throw new Error("Location is not found in the matrix.");
     }
 
     const value = matrix[fromIndex]?.[toIndex];
 
     if (value === undefined || !Number.isFinite(value)) {
-      throw new Error("Neispravna vrednost u matrici troškova.");
+      throw new Error("Invalid value in the cost matrix.");
     }
 
     return value;
@@ -57,13 +57,13 @@ export function optimizeCourierSwaps(
   maxIterations = 100
 ): SwapOptimizationResult {
   if (!Number.isInteger(maxIterations) || maxIterations < 0) {
-    throw new Error("Broj iteracija mora biti nenegativan ceo broj.");
+    throw new Error("Number of iterations must be a non-negative integer.");
   }
 
   const cost = createCostLookup(locations, optimizationMatrix);
   const distance = createCostLookup(locations, distanceMatrix);
 
-  // Ne menjamo originalne rute.
+  // Do not modify the original routes.
   const routes = initialRoutes.map((courier) => ({
     ...courier,
     route: [...courier.route],
@@ -88,7 +88,8 @@ export function optimizeCourierSwaps(
   const epsilon = 1e-9;
   let acceptedSwaps = 0;
 
-  // Svaka iteracija traži najbolju moguću zamenu.
+  // Every iteration, we look for the best swap 
+  // between any two couriers that reduces the total cost.
   for (let iteration = 0; iteration < maxIterations; iteration++) {
     let bestDelta = -epsilon;
 
@@ -101,7 +102,7 @@ export function optimizeCourierSwaps(
         }
       | null = null;
 
-    // Proveravamo svaki par kurira.
+    // Check every pair of couriers for potential swaps.
     for (
       let firstCourier = 0;
       firstCourier < routes.length;
@@ -115,7 +116,7 @@ export function optimizeCourierSwaps(
         const firstRoute = routes[firstCourier].route;
         const secondRoute = routes[secondCourier].route;
 
-        // Preskačemo skladište na početku i kraju rute.
+        // Skip the warehouse at the beginning and end of the route.
         for (
           let i = 1;
           i < firstRoute.length - 1;
@@ -134,14 +135,14 @@ export function optimizeCourierSwaps(
             const secondCurrent = secondRoute[j];
             const secondNext = secondRoute[j + 1];
 
-            // Delta za prvu rutu.
+            // Delta for the first route after swapping.
             const firstDelta =
               cost(firstPrevious, secondCurrent) +
               cost(secondCurrent, firstNext) -
               cost(firstPrevious, firstCurrent) -
               cost(firstCurrent, firstNext);
 
-            // Delta za drugu rutu.
+            // Delta for the second route after swapping.
             const secondDelta =
               cost(secondPrevious, firstCurrent) +
               cost(firstCurrent, secondNext) -
@@ -150,7 +151,7 @@ export function optimizeCourierSwaps(
 
             const totalDelta = firstDelta + secondDelta;
 
-            // Čuvamo zamenu sa najvećim poboljšanjem.
+            // Save the swap with the greatest improvement.
             if (totalDelta < bestDelta) {
               bestDelta = totalDelta;
 
@@ -166,12 +167,12 @@ export function optimizeCourierSwaps(
       }
     }
 
-    // Nema više zamena koje smanjuju trošak.
+    // No more improving swaps found.
     if (bestSwap === null) {
       break;
     }
 
-    // Primena najbolje zamene.
+    // Apply the best swap found.
     const swap = bestSwap;
 
     const firstRoute = routes[swap.firstCourier].route;
@@ -187,7 +188,7 @@ export function optimizeCourierSwaps(
     acceptedSwaps++;
   }
 
-  // Ažuriramo dostave i kilometražu.
+  // Update the deliveries and distances.
   const optimizedRoutes: CourierRoute[] = routes.map((courier) => ({
     ...courier,
     deliveries: courier.route.slice(1, -1),

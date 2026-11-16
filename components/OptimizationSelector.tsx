@@ -16,11 +16,11 @@ export default function OptimizationSelector({
   return (
     <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
       <h2 className="text-lg font-semibold">
-        Kriterijum optimizacije
+        Optimization Criteria
       </h2>
 
       <p className="mt-1 text-sm text-slate-400">
-        Izaberi kriterijum prema kojem će se optimizovati redosled dostava.
+        Select the criterion by which the delivery order will be optimized.
       </p>
 
       <div className="mt-4 flex flex-wrap gap-3">
@@ -32,7 +32,7 @@ export default function OptimizationSelector({
               : "bg-slate-800 text-slate-300 hover:bg-slate-700"
           }`}
         >
-          Najkraća ruta
+          Shortest Distance
         </button>
 
         <button
@@ -44,13 +44,13 @@ export default function OptimizationSelector({
               : "bg-slate-800 text-slate-300 hover:bg-slate-700"
           } disabled:cursor-not-allowed disabled:opacity-40`}
         >
-          Najkraće vreme
+          Shortest Duration
         </button>
       </div>
 
       {!roadMatrixAvailable && (
         <p className="mt-3 text-xs text-amber-400">
-          Optimizacija po vremenu nije dostupna jer OSRM matrica nije učitana.
+          Optimization by duration is not available because the OSRM matrix is not loaded.
         </p>
       )}
     </section>
