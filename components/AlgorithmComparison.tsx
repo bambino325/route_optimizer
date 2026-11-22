@@ -47,8 +47,6 @@ export default function AlgorithmComparison({
 }: AlgorithmComparisonProps) {
   const isDistance = metric === "distance";
 
-  const swapSaved = swapInitialCost - swapOptimizedCost;
-
   return (
     <section className="space-y-5">
       <div>
@@ -60,7 +58,7 @@ export default function AlgorithmComparison({
           {isDistance
             ? roadMatrixAvailable
               ? "Total distance on the road network for the same set of deliveries."
-              : "Total aerial distance for the same set of deliveries."
+              : "Total aerial distance for the same set of deliveries. Relocate, Swap, and 2-opt still run, but optimize these straight-line estimates rather than road routes."
             : "Comparison of delivery order based on estimated travel time."}
         </p>
       </div>

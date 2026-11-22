@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 
 import Map from "@/components/Map";
 import CourierRouteCards from "@/components/CourierRouteCards";
@@ -19,6 +20,8 @@ import { calculateRouteTime } from "@/src/lib/algorithms/deliveryTime";
 import { optimizeCourierSwaps } from "@/src/lib/algorithms/swap";
 import { optimizeCourierAssignments } from "@/src/lib/algorithms/multiCourier";
 import { formatMetric } from "@/src/lib/formatMetric";
+import type { RoutingProvider } from "@/src/lib/routing/types";
+import { getRoutingProviderLabel } from "@/src/lib/routing/types";
 
 type RoadRoute = {
   courierId: number;
@@ -27,6 +30,8 @@ type RoadRoute = {
 
 interface OptimizationDashboardProps {
   locations: Location[];
+  routingProvider: RoutingProvider;
+  routingError: string | null;
   initialRoutes: CourierRoute[];
   balancedRoutes: CourierRoute[];
   distanceMatrix: number[][];
@@ -60,15 +65,19 @@ function getRouteCost(
 
 export default function OptimizationDashboard({
   locations,
+  routingProvider,
+  routingError,
   initialRoutes,
   balancedRoutes,
   distanceMatrix,
   durationMatrix,
   roadMatrixAvailable,
 }: OptimizationDashboardProps) {
+  const router = useRouter();
   const [metric, setMetric] = useState<OptimizationMetric>("distance");
   const [roadRoutes, setRoadRoutes] = useState<RoadRoute[]>([]);
   const [loadingRoutes, setLoadingRoutes] = useState(false);
+  const [routeError, setRouteError] = useState<string | null>(null);
 
   const activeMatrix =
     metric === "duration" && durationMatrix
@@ -136,11 +145,6 @@ const twoOptResults = useMemo(
     0
   );
 
-  const optimizedDistance = optimizedRoutes.reduce(
-    (sum, courier) => sum + courier.totalDistance,
-    0
-  );
-
   const timeEstimates: RouteTimeEstimate[] = useMemo(() => {
     if (!durationMatrix) return [];
 
@@ -163,13 +167,28 @@ const twoOptResults = useMemo(
     let cancelled = false;
 
     async function updateRoadRoutes() {
+      const fallback = optimizedRoutes.map((courier) => ({
+        courierId: courier.courierId,
+        coordinates: courier.route.map(
+          (location) => [location.lat, location.lng] as [number, number]
+        ),
+      }));
+
+      if (!roadMatrixAvailable) {
+        setRoadRoutes(fallback);
+        setRouteError(routingError);
+        setLoadingRoutes(false);
+        return;
+      }
+
       setLoadingRoutes(true);
+      setRouteError(null);
 
       try {
         const results = await Promise.all(
           optimizedRoutes.map(async (courier) => ({
             courierId: courier.courierId,
-            coordinates: await buildRoadRoute(courier.route),
+            coordinates: await buildRoadRoute(courier.route, routingProvider),
           }))
         );
 
@@ -177,18 +196,11 @@ const twoOptResults = useMemo(
           setRoadRoutes(results);
         }
       } catch (error) {
-        console.error("Error occurred while loading routes:", error);
-
-        const fallback = optimizedRoutes.map((courier) => ({
-          courierId: courier.courierId,
-          coordinates: courier.route.map(
-            (location) =>
-              [location.lat, location.lng] as [number, number]
-          ),
-        }));
-
         if (!cancelled) {
           setRoadRoutes(fallback);
+          setRouteError(
+            error instanceof Error ? error.message : "Road route geometry could not be loaded."
+          );
         }
       } finally {
         if (!cancelled) {
@@ -202,7 +214,7 @@ const twoOptResults = useMemo(
     return () => {
       cancelled = true;
     };
-  }, [optimizedRoutes]);
+  }, [optimizedRoutes, routingProvider, roadMatrixAvailable, routingError]);
 
 const twoOptComparison = twoOptResults.map((result) => ({
   courierId: result.courierId,
@@ -228,8 +240,6 @@ const twoOptComparison = twoOptResults.map((result) => ({
 
     const relocateCost = relocateResult.optimizedCost;
 
-    const swapCost = swapResult.optimizedCost;
-
     const twoOptInitialCost = twoOptResults.reduce(
       (sum, result) => sum + result.initialCost,
       0
@@ -248,7 +258,6 @@ const twoOptComparison = twoOptResults.map((result) => ({
         : 0;
 
     const relocateSaved = geographicCost - relocateCost;
-    const swapSaved = relocateCost - swapCost;
     const twoOptSaved = twoOptInitialCost - twoOptFinalCost;
 
     const totalDeliveries = initialRoutes.reduce(
@@ -256,14 +265,50 @@ const twoOptComparison = twoOptResults.map((result) => ({
       0
     );
 
-    const relocateSavedPercent =
-      geographicCost > 0
-        ? (relocateSaved / geographicCost) * 100
-        : 0;
-
-
   return (
     <div className="space-y-8">
+      <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
+        <h2 className="text-lg font-semibold">Routing Provider</h2>
+        <p className="mt-1 text-sm text-slate-400">
+          Choose where road distances, travel times, and map routes come from.
+        </p>
+
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          {(["osrm-demo", "osrm-local"] as RoutingProvider[]).map((provider) => (
+            <button
+              key={provider}
+              type="button"
+              aria-pressed={routingProvider === provider}
+              onClick={() => router.push(`/?provider=${provider}`)}
+              disabled={routingProvider === provider}
+              className={`rounded-lg border p-4 text-left transition disabled:cursor-default ${
+                routingProvider === provider
+                  ? "border-blue-500 bg-blue-950/50"
+                  : "border-slate-700 bg-slate-800 hover:border-slate-500"
+              }`}
+            >
+              <span className="block font-medium text-white">
+                {getRoutingProviderLabel(provider)}
+                {provider === "osrm-demo" && (
+                  <span className="ml-2 text-xs text-blue-300">Default</span>
+                )}
+              </span>
+              <span className="mt-1 block text-sm text-slate-400">
+                {provider === "osrm-demo"
+                  ? "Uses the shared public demo server. No API key or local map data is needed; requests are rate-limited."
+                  : "Optional. Requires a running OSRM service and downloaded, processed map data. Use the OSRM Compose setup to start both containers."}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        {routeError && (
+          <p role="status" className="mt-4 text-sm text-amber-300">
+            Road routing is unavailable: {routeError} Straight-line distances and map connections are being shown.
+          </p>
+        )}
+      </section>
+
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <article className="rounded-xl border border-slate-800 bg-slate-900 p-5">
           <p className="text-sm text-slate-400">
@@ -353,7 +398,7 @@ const twoOptComparison = twoOptResults.map((result) => ({
 
         {!durationMatrix && (
           <p className="mt-3 text-sm text-amber-400">
-            Optimization by duration is not available because the OSRM matrix
+            Optimization by duration is unavailable because the routing matrix
             of travel times is not loaded.
           </p>
         )}

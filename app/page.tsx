@@ -1,7 +1,6 @@
 import OptimizationDashboard from "@/components/OptimizationDashboard";
 
 import { warehouse, deliveries } from "@/src/data/mockData";
-import type { Location } from "@/src/data/mockData";
 
 import {
   optimizeMultipleCouriers,
@@ -11,7 +10,21 @@ import {
 
 import { buildRoadDistanceMatrix } from "@/src/lib/algorithms/roadDistanceMatrix";
 import { calculateDistance } from "@/src/lib/algorithms/distance";
-export default async function Home() {
+import { getDefaultRoutingProvider } from "@/src/lib/routing/server";
+import { getRoutingProviderLabel, isRoutingProvider } from "@/src/lib/routing/types";
+
+interface HomeProps {
+  searchParams: Promise<{ provider?: string | string[] }>;
+}
+
+export default async function Home({ searchParams }: HomeProps) {
+  const params = await searchParams;
+  const requestedProvider = Array.isArray(params.provider)
+    ? params.provider[0]
+    : params.provider;
+  const routingProvider = isRoutingProvider(requestedProvider)
+    ? requestedProvider
+    : getDefaultRoutingProvider();
   const courierCount = 3;
 
   const allLocations = [warehouse, ...deliveries];
@@ -20,9 +33,10 @@ export default async function Home() {
   let roadMatrixAvailable = false;
 
   let roadDurations: number[][] | undefined;
+  let routingError: string | null = null;
 
   try {
-    const roadMatrix = await buildRoadDistanceMatrix(allLocations);
+    const roadMatrix = await buildRoadDistanceMatrix(allLocations, routingProvider);
 
     provider = {
       locations: allLocations,
@@ -33,22 +47,8 @@ export default async function Home() {
 
     roadMatrixAvailable = true;
   } catch (error) {
-    console.error("OSRM not available:", error);
+    routingError = error instanceof Error ? error.message : "Routing provider is unavailable.";
   }
-
-  const distance = provider
-    ? (a: Location, b: Location) => {
-        const aIndex = allLocations.findIndex((loc) => loc.id === a.id);
-        const bIndex = allLocations.findIndex((loc) => loc.id === b.id);
-
-        if (aIndex === -1 || bIndex === -1) {
-          throw new Error("Location not found in matrix.");
-        }
-
-        return provider!.distances[aIndex][bIndex];
-      }
-    : calculateDistance;  
-
 
 const balancedRoutes = optimizeMultipleCouriers(
   warehouse,
@@ -62,16 +62,6 @@ const geographicRoutes = optimizeMultipleCouriersGeographically(
   deliveries,
   courierCount,
   provider
-);
-
-const balancedDistance = balancedRoutes.reduce(
-  (sum, courier) => sum + courier.totalDistance,
-  0
-);
-
-const geographicDistance = geographicRoutes.reduce(
-  (sum, courier) => sum + courier.totalDistance,
-  0
 );
 
 const distanceMatrix=
@@ -108,6 +98,8 @@ return (
 
       <OptimizationDashboard
         locations={allLocations}
+        routingProvider={routingProvider}
+        routingError={routingError}
         initialRoutes={geographicRoutes}
         balancedRoutes={balancedRoutes}
         distanceMatrix={distanceMatrix}
@@ -119,8 +111,8 @@ return (
       <footer className="border-t border-slate-800 pt-4 text-sm text-slate-500">
         <p>
           {roadMatrixAvailable
-            ? "Distances are calculated based on the road network via OSRM. Travel times are estimates and do not include real-time traffic data."
-            : "OSRM is currently not available. Aerial distances between coordinates are used, so results may differ from actual travel distances."}
+            ? `Distances and travel times use the road network via ${getRoutingProviderLabel(routingProvider)}. Travel times do not include real-time traffic data.`
+            : `Road routing via ${getRoutingProviderLabel(routingProvider)} is unavailable. Aerial distances are being used, so results may differ from actual road distances.`}
         </p>
       </footer>
 

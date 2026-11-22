@@ -1,0 +1,10 @@
+node_modules
+.next
+.git
+.gitignore
+*.tsbuildinfo
+.env*
+!.env.example
+osrm-data
+coverage
+out
