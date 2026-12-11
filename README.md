@@ -4,6 +4,8 @@
 
 A Next.js application for planning delivery routes across multiple couriers. It compares balanced and geographic assignment, then improves routes with Relocate, Swap, and 2-opt optimization.
 
+![Map of Belgrade with the optimized road routes of three couriers, numbered stops, and the distance of each route](docs/images/route-map.png)
+
 ## Getting started
 
 1. Install dependencies with `npm install`.
@@ -23,7 +25,9 @@ Use the **Download CSV Template** button for the expected columns: `type`, `name
 3. **Swap** exchanges deliveries between two couriers.
 4. **2-opt** reorders the stops of each courier.
 
-These are heuristics: they give good routes quickly, but not a guaranteed optimum.
+These are heuristics: they give good routes quickly, but not a guaranteed optimum. The dashboard shows the total after each step:
+
+![Algorithm comparison for the demo scenario: 68.39 km with balanced distribution, reduced to 48.53 km after 2-opt](docs/images/algorithm-comparison.png)
 
 ## Tests
 
