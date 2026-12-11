@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 
 import Map from "@/components/Map";
 import CourierRouteCards from "@/components/CourierRouteCards";
 import AlgorithmComparison from "@/components/AlgorithmComparison";
+import ScenarioInput from "@/components/ScenarioInput";
 
 import type { Location } from "@/src/data/mockData";
 import type { CourierRoute } from "@/src/lib/algorithms/multiCourier";
@@ -18,10 +18,20 @@ import { buildRoadRoute } from "@/src/lib/algorithms/roadRoute";
 import { calculateRouteDuration } from "@/src/lib/algorithms/routeDuration";
 import { calculateRouteTime } from "@/src/lib/algorithms/deliveryTime";
 import { optimizeCourierSwaps } from "@/src/lib/algorithms/swap";
-import { optimizeCourierAssignments } from "@/src/lib/algorithms/multiCourier";
+import {
+  optimizeCourierAssignments,
+  optimizeMultipleCouriers,
+  optimizeMultipleCouriersGeographically,
+  type DistanceProvider,
+ } from "@/src/lib/algorithms/multiCourier";
 import { formatMetric } from "@/src/lib/formatMetric";
 import type { RoutingProvider } from "@/src/lib/routing/types";
-import { getRoutingProviderLabel } from "@/src/lib/routing/types";
+import {
+  selectRoutingProvider,
+} from "@/src/lib/routing/providerSelection";
+import type { DeliveryScenario } from "@/src/types/scenario";
+
+import { calculateDistance } from "@/src/lib/algorithms/distance";
 
 type RoadRoute = {
   courierId: number;
@@ -29,14 +39,8 @@ type RoadRoute = {
 };
 
 interface OptimizationDashboardProps {
-  locations: Location[];
-  routingProvider: RoutingProvider;
-  routingError: string | null;
-  initialRoutes: CourierRoute[];
-  balancedRoutes: CourierRoute[];
-  distanceMatrix: number[][];
-  durationMatrix: number[][] | null;
-  roadMatrixAvailable: boolean;
+  initialScenario: DeliveryScenario;
+  demoScenario: DeliveryScenario;
 }
 
 function getRouteCost(
@@ -63,26 +67,170 @@ function getRouteCost(
 }
 
 
+
 export default function OptimizationDashboard({
-  locations,
-  routingProvider,
-  routingError,
-  initialRoutes,
-  balancedRoutes,
-  distanceMatrix,
-  durationMatrix,
-  roadMatrixAvailable,
+  initialScenario,
+  demoScenario,
 }: OptimizationDashboardProps) {
-  const router = useRouter();
+  const [scenario, setScenario] = useState<DeliveryScenario>(initialScenario);
+
   const [metric, setMetric] = useState<OptimizationMetric>("distance");
+
   const [roadRoutes, setRoadRoutes] = useState<RoadRoute[]>([]);
   const [loadingRoutes, setLoadingRoutes] = useState(false);
   const [routeError, setRouteError] = useState<string | null>(null);
+  const [hasAppliedScenario, setHasAppliedScenario] = useState(false);
+
+  const [distanceMatrix, setDistanceMatrix] = useState<number[][]>(() => {
+    const locations = [
+      initialScenario.warehouse,
+      ...initialScenario.deliveries,
+    ];
+
+    return locations.map((from) =>
+      locations.map((to) => calculateDistance(from, to))
+    );
+  });
+
+  const [durationMatrix, setDurationMatrix] = useState<number[][] | null>(null);
+
+  const [roadMatrixAvailable, setRoadMatrixAvailable] = useState(false);
+  const [routingError, setRoutingError] = useState<string | null>(null);
+
+  const locations = useMemo(
+    () => [scenario.warehouse, ...scenario.deliveries],
+    [scenario]
+  );
+  const scenarioLocationCount = locations.length;
+
+  const routingProvider = useMemo(
+    () => selectRoutingProvider(scenarioLocationCount),
+    [scenarioLocationCount]
+  );
+
+  const distanceProvider: DistanceProvider = useMemo(
+    () => ({
+      locations,
+      distances: distanceMatrix,
+    }),
+    [locations, distanceMatrix]
+  );
+
+  const initialRoutes = useMemo(
+    () =>
+      optimizeMultipleCouriersGeographically(
+        scenario.warehouse,
+        scenario.deliveries,
+        scenario.courierCount,
+        distanceProvider
+      ),
+    [scenario, distanceProvider]
+  );
+
+  const balancedRoutes = useMemo(
+    () =>
+      optimizeMultipleCouriers(
+        scenario.warehouse,
+        scenario.deliveries,
+        scenario.courierCount,
+        distanceProvider
+      ),
+    [scenario, distanceProvider]
+  );
 
   const activeMatrix =
     metric === "duration" && durationMatrix
       ? durationMatrix
       : distanceMatrix;
+
+
+useEffect(() => {
+  const controller = new AbortController();
+
+  const fallbackMatrix = locations.map((from) =>
+    locations.map((to) => calculateDistance(from, to))
+  );
+
+  async function loadRoutingMatrix() {
+    setRoadMatrixAvailable(false);
+    setRoutingError(null);
+    setDurationMatrix(null);
+
+    // While waiting for the routing matrix to load,
+    // use the fallback straight-line distance matrix
+    setDistanceMatrix(fallbackMatrix);
+
+    try {
+      const response = await fetch("/api/routing/matrix", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        signal: controller.signal,
+        body: JSON.stringify({
+          locations,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.error ?? "Routing matrix could not be loaded."
+        );
+      }
+
+      const matrix = data as {
+        distances: number[][];
+        durations: number[][];
+        provider: RoutingProvider;
+      };
+
+      if (matrix.provider !== routingProvider) {
+        throw new Error("Routing provider selection did not match the scenario size.");
+      }
+
+      const isValidMatrix =
+        matrix.distances.length === locations.length &&
+        matrix.durations.length === locations.length &&
+        matrix.distances.every(
+          (row) => row.length === locations.length
+        ) &&
+        matrix.durations.every(
+          (row) => row.length === locations.length
+        );
+
+      if (!isValidMatrix) {
+        throw new Error("Routing provider returned an invalid matrix.");
+      }
+
+      setDistanceMatrix(matrix.distances);
+      setDurationMatrix(matrix.durations);
+      setRoadMatrixAvailable(true);
+      } catch (error) {
+        if (controller.signal.aborted) return;
+
+        setDistanceMatrix(fallbackMatrix);
+        setDurationMatrix(null);
+        setRoadMatrixAvailable(false);
+
+        setRoutingError(
+          error instanceof Error
+            ? error.message
+            : "Routing matrix could not be loaded."
+        );
+      } finally {
+      }
+    }
+
+    loadRoutingMatrix();
+
+    return () => {
+      controller.abort();
+    };
+  }, [locations, routingProvider]);
+
+
 
 
   const relocateResult = useMemo(
@@ -188,7 +336,7 @@ const twoOptResults = useMemo(
         const results = await Promise.all(
           optimizedRoutes.map(async (courier) => ({
             courierId: courier.courierId,
-            coordinates: await buildRoadRoute(courier.route, routingProvider),
+            coordinates: await buildRoadRoute(courier.route, scenarioLocationCount),
           }))
         );
 
@@ -214,7 +362,7 @@ const twoOptResults = useMemo(
     return () => {
       cancelled = true;
     };
-  }, [optimizedRoutes, routingProvider, roadMatrixAvailable, routingError]);
+  }, [optimizedRoutes, routingProvider, roadMatrixAvailable, routingError, scenarioLocationCount]);
 
 const twoOptComparison = twoOptResults.map((result) => ({
   courierId: result.courierId,
@@ -265,49 +413,42 @@ const twoOptComparison = twoOptResults.map((result) => ({
       0
     );
 
+    const handleScenarioApply = (nextScenario: DeliveryScenario) => {
+    const nextLocations = [
+      nextScenario.warehouse,
+      ...nextScenario.deliveries,
+    ];
+
+    const fallbackMatrix = nextLocations.map((from) =>
+      nextLocations.map((to) => calculateDistance(from, to))
+    );
+
+    setScenario(nextScenario);
+    setHasAppliedScenario(true);
+    setDistanceMatrix(fallbackMatrix);
+    setDurationMatrix(null);
+
+    setRoadMatrixAvailable(false);
+    setRoutingError(null);
+    setRouteError(null);
+    setRoadRoutes([]);
+
+    setMetric("distance");
+  };
+
   return (
     <div className="space-y-8">
-      <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-        <h2 className="text-lg font-semibold">Routing Provider</h2>
-        <p className="mt-1 text-sm text-slate-400">
-          Choose where road distances, travel times, and map routes come from.
+      <ScenarioInput
+        initialScenario={initialScenario}
+        demoScenario={demoScenario}
+        onApply={handleScenarioApply}
+      />
+
+      {hasAppliedScenario && routeError && (
+        <p role="status" className="rounded-lg border border-amber-900 bg-amber-950/40 px-4 py-3 text-sm text-amber-300">
+          Road routing unavailable. Straight-line distances are being used. {routeError}
         </p>
-
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          {(["osrm-demo", "osrm-local"] as RoutingProvider[]).map((provider) => (
-            <button
-              key={provider}
-              type="button"
-              aria-pressed={routingProvider === provider}
-              onClick={() => router.push(`/?provider=${provider}`)}
-              disabled={routingProvider === provider}
-              className={`rounded-lg border p-4 text-left transition disabled:cursor-default ${
-                routingProvider === provider
-                  ? "border-blue-500 bg-blue-950/50"
-                  : "border-slate-700 bg-slate-800 hover:border-slate-500"
-              }`}
-            >
-              <span className="block font-medium text-white">
-                {getRoutingProviderLabel(provider)}
-                {provider === "osrm-demo" && (
-                  <span className="ml-2 text-xs text-blue-300">Default</span>
-                )}
-              </span>
-              <span className="mt-1 block text-sm text-slate-400">
-                {provider === "osrm-demo"
-                  ? "Uses the shared public demo server. No API key or local map data is needed; requests are rate-limited."
-                  : "Optional. Requires a running OSRM service and downloaded, processed map data. Use the OSRM Compose setup to start both containers."}
-              </span>
-            </button>
-          ))}
-        </div>
-
-        {routeError && (
-          <p role="status" className="mt-4 text-sm text-amber-300">
-            Road routing is unavailable: {routeError} Straight-line distances and map connections are being shown.
-          </p>
-        )}
-      </section>
+      )}
 
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <article className="rounded-xl border border-slate-800 bg-slate-900 p-5">

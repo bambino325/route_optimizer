@@ -5,7 +5,6 @@ services:
       - .env.local
     environment:
       NODE_ENV: production
-      ROUTING_PROVIDER: osrm-demo
       HOSTNAME: 0.0.0.0
       PORT: 3000
     ports:

@@ -1,11 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import L from "leaflet";
-import { MapContainer, TileLayer, Marker, Popup, Polyline } from "react-leaflet";
+import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap, useMapEvents } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
-import { warehouse, deliveries } from "../src/data/mockData";
-import type { Location } from "../src/data/mockData";
 import type { CourierRoute } from "@/src/lib/algorithms/multiCourier";
 
 type RoadMapRoute = {
@@ -64,22 +62,78 @@ function createNumberedIcon(number: number, color: string) {
 
 
 const redIcon = createColorIcon("#ef4444");  // Red for warehouse
-const blueIcon = createColorIcon("#3b82f6"); // Blue for deliveries
-// const greenIcon = createColorIcon("#10b981"); // Green for deliveries
+const routeColors = ["#2563eb", "#dc2626", "#16a34a", "#f59e0b", "#8b5cf6"];
 
+function RoadRouteLines({
+  roadRoutes,
+  selectedCourierId,
+}: {
+  roadRoutes: RoadMapRoute[];
+  selectedCourierId: number | null;
+}) {
+  const map = useMap();
+  const [zoomRevision, setZoomRevision] = useState(0);
+  useMapEvents({ zoomend: () => setZoomRevision((current) => current + 1) });
 
+  const routesByCourier = useMemo(
+    () => [...roadRoutes].sort((a, b) => a.courierId - b.courierId),
+    [roadRoutes]
+  );
+
+  const zoom = map.getZoom();
+  void zoomRevision;
+
+  function offsetCoordinates(coordinates: [number, number][], offset: number): L.LatLng[] {
+    const points = coordinates.map(([lat, lng]) => map.project([lat, lng], zoom));
+    return points.map((point, index) => {
+      const normals: L.Point[] = [];
+      for (const segmentIndex of [index - 1, index]) {
+        if (segmentIndex < 0 || segmentIndex >= points.length - 1) continue;
+        let dx = points[segmentIndex + 1].x - points[segmentIndex].x;
+        let dy = points[segmentIndex + 1].y - points[segmentIndex].y;
+
+        // Use a canonical direction so reverse-travel routes offset to the same side.
+        const start = points[segmentIndex];
+        const end = points[segmentIndex + 1];
+        if (start.x > end.x || (start.x === end.x && start.y > end.y)) {
+          dx = -dx;
+          dy = -dy;
+        }
+
+        const length = Math.hypot(dx, dy);
+        if (length > 0) normals.push(new L.Point(-dy / length, dx / length));
+      }
+
+      const averageNormal = normals.length
+        ? normals.reduce((sum, value) => sum.add(value), new L.Point(0, 0)).divideBy(normals.length)
+        : new L.Point(0, 0);
+      const normalLength = Math.hypot(averageNormal.x, averageNormal.y);
+      const normal = normalLength > 0
+        ? averageNormal.divideBy(normalLength)
+        : new L.Point(0, 0);
+      return map.unproject(point.add(normal.multiplyBy(offset)), zoom);
+    });
+  }
+
+  return <>
+    {routesByCourier.map((roadRoute, index) => {
+      if (selectedCourierId !== null && selectedCourierId !== roadRoute.courierId) return null;
+      const centeredIndex = index - (routesByCourier.length - 1) / 2;
+      const color = routeColors[(roadRoute.courierId - 1) % routeColors.length];
+      return (
+        <Polyline
+          key={roadRoute.courierId}
+          positions={offsetCoordinates(roadRoute.coordinates, centeredIndex * 6)}
+          pathOptions={{ color, weight: 5, opacity: 0.9, lineCap: "round", lineJoin: "round" }}
+        />
+      );
+    })}
+  </>;
+}
 
 export default function LeafletMap({ routes, roadRoutes }: LeafletMapProps) {
-  const [selectedCourierId, setSelectedCourierId] =
-    useState<number | null>(null);
-
-  const routeColors = [
-    "#2563eb", // blue
-    "#dc2626", // red
-    "#16a34a", // green
-    "#f59e0b",
-    "#8b5cf6",
-  ];
+  const [selectedCourierId, setSelectedCourierId] = useState<number | null>(null);
+  const warehouseLocation = routes[0]?.route[0];
 
   return (
     <div>
@@ -95,10 +149,10 @@ export default function LeafletMap({ routes, roadRoutes }: LeafletMapProps) {
 
         {/* Warehouse */}
         <Marker
-          position={[warehouse.lat, warehouse.lng]}
+          position={warehouseLocation ? [warehouseLocation.lat, warehouseLocation.lng] : [44.8168, 20.4602]}
           icon={redIcon}
         >
-          <Popup>{warehouse.name}</Popup>
+          <Popup>{warehouseLocation?.name ?? "Warehouse"}</Popup>
         </Marker>
 
         
@@ -138,32 +192,7 @@ export default function LeafletMap({ routes, roadRoutes }: LeafletMapProps) {
 
 
 
-        {/* Road Routes */}
-        {roadRoutes.map((roadRoute) => {
-          if (
-            selectedCourierId !== null &&
-            selectedCourierId !== roadRoute.courierId
-          ) {
-            return null;
-          }
-
-          const color =
-            routeColors[
-              (roadRoute.courierId - 1) % routeColors.length
-            ];
-
-          return (
-            <Polyline
-              key={roadRoute.courierId}
-              positions={roadRoute.coordinates}
-              pathOptions={{
-                color,
-                weight: 5,
-                opacity: 0.85,
-              }}
-            />
-          );
-        })}
+        <RoadRouteLines roadRoutes={roadRoutes} selectedCourierId={selectedCourierId} />
 
       </MapContainer>
 

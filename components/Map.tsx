@@ -18,8 +18,9 @@ const LeafletMap = dynamic(() => import("./LeafletMap"), {
 });
 
 export default function Map({ routes, roadRoutes }: MapProps) {
-  return <LeafletMap 
-            routes={routes} 
-            roadRoutes={roadRoutes}
-             />;
+  return (
+    <div className="mx-auto w-full max-w-6xl">
+      <LeafletMap routes={routes} roadRoutes={roadRoutes} />
+    </div>
+  );
 }

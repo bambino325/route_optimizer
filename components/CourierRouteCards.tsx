@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import type { Location } from "@/src/data/mockData";
 import type { RouteTimeEstimate } from "@/src/lib/algorithms/deliveryTime";
 
@@ -31,6 +32,8 @@ export default function CourierRouteCards({
   couriers,
   timeEstimates,
 }: CourierRouteCardsProps) {
+  const [expandedCourierIds, setExpandedCourierIds] = useState<Set<number> | null>(null);
+
   return (
     <section className="space-y-4">
       <div>
@@ -44,8 +47,9 @@ export default function CourierRouteCards({
         </p>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
         {couriers.map((courier) => {
+          const expanded = expandedCourierIds === null || expandedCourierIds.has(courier.courierId);
           const time = timeEstimates.find(
             (estimate) => estimate.courierId === courier.courierId
           );
@@ -71,6 +75,25 @@ export default function CourierRouteCards({
                 </p>
               </div>
 
+              <button
+                type="button"
+                aria-expanded={expanded}
+                aria-controls={`courier-route-${courier.courierId}`}
+                onClick={() => setExpandedCourierIds((current) => {
+                  const next = current === null
+                    ? new Set(couriers.map((item) => item.courierId))
+                    : new Set(current);
+                  if (expanded) next.delete(courier.courierId);
+                  else next.add(courier.courierId);
+                  return next;
+                })}
+                className="mt-4 inline-flex items-center gap-2 rounded-md text-sm font-medium text-blue-300 hover:text-blue-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              >
+                <span>{expanded ? "Hide route details" : "Show route details"}</span>
+                <span aria-hidden="true" className={`transition-transform ${expanded ? "rotate-180" : ""}`}>⌄</span>
+              </button>
+
+              {expanded && <div id={`courier-route-${courier.courierId}`}>
               {time && (
                 <div className="mt-4 grid grid-cols-2 gap-3">
                   <div className="rounded-lg bg-slate-800/70 p-3">
@@ -152,6 +175,7 @@ export default function CourierRouteCards({
                   })}
                 </ol>
               </div>
+              </div>}
             </article>
           );
         })}

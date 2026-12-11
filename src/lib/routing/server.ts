@@ -27,12 +27,6 @@ function getDemoLimiter(): DemoRequestLimiter {
   return routingGlobal.__routeOptimizerOsrmDemoLimiter;
 }
 
-export function getDefaultRoutingProvider(): RoutingProvider {
-  return process.env.ROUTING_PROVIDER === "osrm-local"
-    ? "osrm-local"
-    : "osrm-demo";
-}
-
 export class RoutingConfigurationError extends Error {
   constructor(message: string) {
     super(message);
@@ -86,9 +80,12 @@ async function fetchFromOsrm(
 
     limiter.lastRequestAt = Date.now();
 
+    const headers = new Headers(init.headers);
+    headers.set("User-Agent", OSRM_DEMO_USER_AGENT);
+
     return await fetch(url, {
       ...init,
-      headers: { "User-Agent": OSRM_DEMO_USER_AGENT },
+      headers,
       signal: init.signal ?? AbortSignal.timeout(15_000),
     });
   } finally {
@@ -149,10 +146,21 @@ export async function buildProviderMatrix(
     throw new Error("At least two locations are required to build a routing matrix.");
   }
 
-  const url =
-    `${getBaseUrl(provider)}/table/v1/driving/${toCoordinateString(locations)}` +
-    "?annotations=distance,duration";
-  const response = await fetchFromOsrm(url, provider, { cache: "no-store" });
+  const url = provider === "osrm-demo"
+    ? `${getBaseUrl(provider)}/table/v1/driving/${toCoordinateString(locations)}?annotations=distance,duration`
+    : `${getBaseUrl(provider)}/table/v1/driving`;
+  const request: RequestInit = provider === "osrm-demo"
+    ? { cache: "no-store" }
+    : {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          coordinates: locations.map(({ lat, lng }) => [lng, lat]),
+          annotations: ["distance", "duration"],
+        }),
+        cache: "no-store",
+      };
+  const response = await fetchFromOsrm(url, provider, request);
 
   if (!response.ok) throw new Error(await readError(response, provider));
 
@@ -183,10 +191,23 @@ export async function buildProviderRoute(
     return route.map(({ lat, lng }) => [lat, lng]);
   }
 
-  const url =
-    `${getBaseUrl(provider)}/route/v1/driving/${toCoordinateString(route)}` +
-    "?overview=full&geometries=geojson&steps=false";
-  const response = await fetchFromOsrm(url, provider, { cache: "no-store" });
+  const url = provider === "osrm-demo"
+    ? `${getBaseUrl(provider)}/route/v1/driving/${toCoordinateString(route)}?overview=full&geometries=geojson&steps=false`
+    : `${getBaseUrl(provider)}/route/v1/driving`;
+  const request: RequestInit = provider === "osrm-demo"
+    ? { cache: "no-store" }
+    : {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          coordinates: route.map(({ lat, lng }) => [lng, lat]),
+          overview: "full",
+          geometries: "geojson",
+          steps: false,
+        }),
+        cache: "no-store",
+      };
+  const response = await fetchFromOsrm(url, provider, request);
 
   if (!response.ok) throw new Error(await readError(response, provider));
 

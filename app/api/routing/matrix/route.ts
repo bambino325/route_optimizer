@@ -1,6 +1,6 @@
 import { buildProviderMatrix, RoutingConfigurationError } from "@/src/lib/routing/server";
-import { isRoutingProvider } from "@/src/lib/routing/types";
 import { isLocationArray } from "@/src/lib/routing/validation";
+import { MAX_SCENARIO_LOCATION_COUNT, selectRoutingProvider } from "@/src/lib/routing/providerSelection";
 
 export async function POST(request: Request) {
   let body: unknown;
@@ -14,14 +14,9 @@ export async function POST(request: Request) {
     return Response.json({ error: "Request body must be an object." }, { status: 400 });
   }
 
-  const { provider, locations } = body as {
-    provider?: unknown;
+  const { locations } = body as {
     locations?: unknown;
   };
-
-  if (!isRoutingProvider(provider)) {
-    return Response.json({ error: "Choose a supported routing provider." }, { status: 400 });
-  }
 
   if (!isLocationArray(locations) || locations.length < 2) {
     return Response.json(
@@ -30,19 +25,24 @@ export async function POST(request: Request) {
     );
   }
 
-  if (locations.length > 50) {
+  if (locations.length > MAX_SCENARIO_LOCATION_COUNT) {
     return Response.json(
-      { error: "This app supports at most 50 locations in a routing matrix request." },
+      { error: `This app supports at most ${MAX_SCENARIO_LOCATION_COUNT} total locations.` },
       { status: 400 }
     );
   }
 
+  const provider = selectRoutingProvider(locations.length);
+
   try {
     const matrix = await buildProviderMatrix(locations, provider);
-    return Response.json(matrix);
+    return Response.json({ ...matrix, provider });
   } catch (error) {
     const status = error instanceof RoutingConfigurationError ? 503 : 502;
-    const message = error instanceof Error ? error.message : "Routing provider request failed.";
+    const details = error instanceof Error ? error.message : "Routing provider request failed.";
+    const message = provider === "osrm-local"
+      ? `Local OSRM failed for this scenario. Check that the OSRM Compose service is running, the loaded map covers these locations, and its limits allow the request. ${details}`
+      : details;
     return Response.json({ error: message }, { status });
   }
 }
