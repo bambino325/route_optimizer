@@ -17,7 +17,8 @@ services:
       - "500"
       - --max-viaroute-size
       - "501"
-      - /data/serbia-261115
+      # Map file name without extension. Override it in .env (see README).
+      - /data/${OSRM_MAP_NAME:-serbia-latest}
     volumes:
       - ./osrm-data:/data:ro
     ports:
