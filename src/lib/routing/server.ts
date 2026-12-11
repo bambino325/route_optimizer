@@ -7,6 +7,7 @@ import type { RoutingProvider } from "./types";
 
 const OSRM_DEMO_BASE_URL = "https://router.project-osrm.org";
 const OSRM_DEMO_MIN_INTERVAL_MS = 1_100;
+const OSRM_TIMEOUT_MS = 15_000;
 const OSRM_DEMO_USER_AGENT = "Logistics-Route-Optimizer/0.1 (educational project)";
 
 type DemoRequestLimiter = {
@@ -47,16 +48,20 @@ function getBaseUrl(provider: RoutingProvider): string {
   return baseUrl.replace(/\/$/, "");
 }
 
+/** Combines the caller's cancellation with the request timeout. */
+function withTimeout(signal?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(OSRM_TIMEOUT_MS);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
 async function fetchFromOsrm(
   url: string,
   provider: RoutingProvider,
-  init: RequestInit
+  init: Omit<RequestInit, "signal">,
+  signal?: AbortSignal
 ): Promise<Response> {
   if (provider === "osrm-local") {
-    return fetch(url, {
-      ...init,
-      signal: init.signal ?? AbortSignal.timeout(15_000),
-    });
+    return fetch(url, { ...init, signal: withTimeout(signal) });
   }
 
   const limiter = getDemoLimiter();
@@ -69,6 +74,9 @@ async function fetchFromOsrm(
   await previousRequest;
 
   try {
+    // Do not spend a rate-limited slot on a request nobody is waiting for.
+    signal?.throwIfAborted();
+
     const waitMs = Math.max(
       0,
       OSRM_DEMO_MIN_INTERVAL_MS - (Date.now() - limiter.lastRequestAt)
@@ -76,6 +84,7 @@ async function fetchFromOsrm(
 
     if (waitMs > 0) {
       await new Promise((resolve) => setTimeout(resolve, waitMs));
+      signal?.throwIfAborted();
     }
 
     limiter.lastRequestAt = Date.now();
@@ -86,7 +95,7 @@ async function fetchFromOsrm(
     return await fetch(url, {
       ...init,
       headers,
-      signal: init.signal ?? AbortSignal.timeout(15_000),
+      signal: withTimeout(signal),
     });
   } finally {
     releaseRequest();
@@ -140,7 +149,8 @@ async function readError(response: Response, provider: RoutingProvider): Promise
 
 export async function buildProviderMatrix(
   locations: Location[],
-  provider: RoutingProvider
+  provider: RoutingProvider,
+  signal?: AbortSignal
 ): Promise<RoadDistanceMatrix> {
   if (locations.length < 2) {
     throw new Error("At least two locations are required to build a routing matrix.");
@@ -160,7 +170,7 @@ export async function buildProviderMatrix(
         }),
         cache: "no-store",
       };
-  const response = await fetchFromOsrm(url, provider, request);
+  const response = await fetchFromOsrm(url, provider, request, signal);
 
   if (!response.ok) throw new Error(await readError(response, provider));
 
@@ -185,7 +195,8 @@ export async function buildProviderMatrix(
 
 export async function buildProviderRoute(
   route: Location[],
-  provider: RoutingProvider
+  provider: RoutingProvider,
+  signal?: AbortSignal
 ): Promise<RoadRouteCoordinates> {
   if (route.length < 2) {
     return route.map(({ lat, lng }) => [lat, lng]);
@@ -207,7 +218,7 @@ export async function buildProviderRoute(
         }),
         cache: "no-store",
       };
-  const response = await fetchFromOsrm(url, provider, request);
+  const response = await fetchFromOsrm(url, provider, request, signal);
 
   if (!response.ok) throw new Error(await readError(response, provider));
 

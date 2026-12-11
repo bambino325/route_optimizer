@@ -45,10 +45,13 @@ export default function ScenarioInput({
   const [importError, setImportError] = useState<string | null>(null);
   const [importWarnings, setImportWarnings] = useState<string[]>([]);
   const [fileName, setFileName] = useState<string | null>(null);
+  const [mapNotice, setMapNotice] = useState<string | null>(null);
+  // Changing the key recenters the picker map on the loaded warehouse.
+  const [mapKey, setMapKey] = useState(0);
 
   function addDelivery(lat: number, lng: number) {
     if (scenario.deliveries.length + 1 >= MAX_SCENARIO_LOCATION_COUNT) {
-      setImportError(`A scenario can contain at most ${MAX_SCENARIO_LOCATION_COUNT} locations, including the warehouse.`);
+      setMapNotice(`A scenario can contain at most ${MAX_SCENARIO_LOCATION_COUNT} locations, including the warehouse.`);
       return;
     }
 
@@ -71,8 +74,6 @@ export default function ScenarioInput({
         deliveries: [...previous.deliveries, newDelivery],
       };
     });
-
-    setImportError(null);
   }
 
   function removeDelivery(id: number) {
@@ -90,7 +91,7 @@ export default function ScenarioInput({
         ),
       };
     });
-    setImportError(null);
+    setMapNotice(null);
   }
 
   function loadDemo() {
@@ -98,6 +99,8 @@ export default function ScenarioInput({
     setImportError(null);
     setImportWarnings([]);
     setFileName(null);
+    setMapNotice(null);
+    setMapKey((current) => current + 1);
   }
 
   async function handleFileUpload(file: File) {
@@ -115,6 +118,7 @@ export default function ScenarioInput({
 
       setScenario(result.scenario);
       setImportWarnings(result.warnings);
+      setMapNotice(null);
     } catch (error) {
       setImportError(
         error instanceof Error
@@ -180,14 +184,12 @@ export default function ScenarioInput({
 
   function moveDelivery(id: number, lat: number, lng: number) {
     setScenario((previous) => ({
-        ...previous,
-        deliveries: previous.deliveries.map((delivery) =>
-        delivery.id === id
-            ? { ...delivery, lat, lng }
-            : delivery
-        ),
+      ...previous,
+      deliveries: previous.deliveries.map((delivery) =>
+        delivery.id === id ? { ...delivery, lat, lng } : delivery
+      ),
     }));
-    }
+  }
 
   const validationError = validateScenario();
 
@@ -309,19 +311,26 @@ export default function ScenarioInput({
             <h3 className="font-medium">Select Delivery Locations</h3>
 
             <p className="mt-1 text-sm text-slate-400">
-              Click anywhere on the map to add a delivery location.
+              Double-click the map to add a delivery location and drag a marker to move it.
               The warehouse is fixed and cannot be moved here.
             </p>
 
             <div className="mt-4 overflow-hidden rounded-lg">
               <LocationPickerMap
+                key={mapKey}
                 warehouse={scenario.warehouse}
                 deliveries={scenario.deliveries}
                 onAddDelivery={addDelivery}
                 onMoveDelivery={moveDelivery}
                 onRemoveDelivery={removeDelivery}
-                />
+              />
             </div>
+
+            {mapNotice && (
+              <p role="status" className="mt-3 text-sm text-amber-400">
+                {mapNotice}
+              </p>
+            )}
 
             <div className="mt-3 flex flex-wrap gap-4 text-sm text-slate-400">
               <span className="flex items-center gap-2">
@@ -343,7 +352,7 @@ export default function ScenarioInput({
 
             {scenario.deliveries.length === 0 ? (
               <p className="mt-3 text-sm text-slate-400">
-                No delivery locations yet. Click on the map to add one.
+                No delivery locations yet. Double-click the map to add one.
               </p>
             ) : (
               <div className="mt-3 max-h-64 space-y-2 overflow-y-auto">
@@ -374,21 +383,29 @@ export default function ScenarioInput({
               </div>
             )}
           </div>
-
-          <div className="text-sm text-slate-400">
-            Number of couriers:{" "}
-            <span className="font-medium text-slate-200">
-              {scenario.courierCount}
-            </span>
-          </div>
         </div>
       )}
 
+      <label className="mt-4 flex w-fit items-center gap-3 text-sm text-slate-400">
+        Number of couriers
+        <input
+          type="number"
+          min={1}
+          max={Math.max(1, scenario.deliveries.length)}
+          step={1}
+          value={Number.isNaN(scenario.courierCount) ? "" : scenario.courierCount}
+          onChange={(event) => {
+            const courierCount = event.target.valueAsNumber;
+            setScenario((previous) => ({ ...previous, courierCount }));
+          }}
+          className="w-24 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+        />
+      </label>
 
       {/* Validation and Apply */}
       {importError && (
         <p role="alert" className="mt-4 text-sm text-red-400">
-          {importError}
+          {importError} The previously loaded scenario is unchanged.
         </p>
       )}
 
@@ -400,22 +417,22 @@ export default function ScenarioInput({
 
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-4">
         <p className="text-sm text-slate-400">
-          {scenario.deliveries.length} deliveries + warehouse = {scenario.deliveries.length + 1} locations ·{" "}
-          {scenario.courierCount} couriers
+          {scenario.deliveries.length} deliveries + warehouse = {scenario.deliveries.length + 1} locations
         </p>
 
         <div className="flex w-full flex-wrap justify-end gap-3 sm:w-auto">
           <button
             type="button"
+            disabled={!!validationError}
             onClick={() => downloadScenarioCSV(scenario)}
-            className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-medium text-slate-300 transition hover:bg-slate-700"
+            className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-medium text-slate-300 transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
           >
             Export Scenario CSV
           </button>
 
           <button
             type="button"
-            disabled={!!validationError || !!importError}
+            disabled={!!validationError}
             onClick={() => onApply(scenario)}
             className="inline-flex items-center justify-center rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
           >

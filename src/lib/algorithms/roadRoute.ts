@@ -4,13 +4,15 @@ export type RoadRouteCoordinates = [number, number][];
 
 export async function buildRoadRoute(
   route: Location[],
-  scenarioLocationCount: number
+  scenarioLocationCount: number,
+  signal?: AbortSignal
 ): Promise<RoadRouteCoordinates> {
   const response = await fetch("/api/routing/route", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ scenarioLocationCount, route }),
     cache: "no-store",
+    signal,
   });
 
   const data = (await response.json()) as {

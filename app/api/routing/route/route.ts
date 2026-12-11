@@ -48,7 +48,7 @@ export async function POST(request: Request) {
   const provider = selectRoutingProvider(validatedScenarioLocationCount);
 
   try {
-    const coordinates = await buildProviderRoute(route, provider);
+    const coordinates = await buildProviderRoute(route, provider, request.signal);
     return Response.json({ coordinates });
   } catch (error) {
     const status = error instanceof RoutingConfigurationError ? 503 : 502;

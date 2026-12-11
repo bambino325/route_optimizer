@@ -7,7 +7,19 @@ export interface CSVImportResult {
   warnings: string[];
 }
 
-function parseCSVLine(line: string): string[] {
+/**
+ * Excel uses semicolons instead of commas in locales with a decimal comma,
+ * such as Serbian. None of the supported headers contains a semicolon.
+ */
+function detectDelimiter(headerLine: string): "," | ";" {
+  return headerLine.includes(";") ? ";" : ",";
+}
+
+function parseCoordinate(value: string): number {
+  return Number(value.replace(",", "."));
+}
+
+function parseCSVLine(line: string, delimiter: "," | ";"): string[] {
   const result: string[] = [];
 
   let current = "";
@@ -23,7 +35,7 @@ function parseCSVLine(line: string): string[] {
       } else {
         insideQuotes = !insideQuotes;
       }
-    } else if (char === "," && !insideQuotes) {
+    } else if (char === delimiter && !insideQuotes) {
       result.push(current.trim());
       current = "";
     } else {
@@ -50,7 +62,9 @@ export function parseScenarioCSV(
     throw new Error("CSV file must contain a header and at least one row.");
   }
 
-  const headers = parseCSVLine(lines[0]).map((header) =>
+  const delimiter = detectDelimiter(lines[0]);
+
+  const headers = parseCSVLine(lines[0], delimiter).map((header) =>
     header.toLowerCase()
   );
 
@@ -81,7 +95,7 @@ export function parseScenarioCSV(
   const warnings: string[] = [];
 
   for (let i = 1; i < lines.length; i++) {
-    const values = parseCSVLine(lines[i]);
+    const values = parseCSVLine(lines[i], delimiter);
 
     const rowNumber = i + 1;
 
@@ -92,13 +106,13 @@ export function parseScenarioCSV(
     const rawLng = values[longitudeIndex];
 
     if (!rawLat || !rawLng) {
-    throw new Error(
+      throw new Error(
         `Row ${rowNumber}: latitude and longitude are required.`
-    );
+      );
     }
 
-    const lat = Number(rawLat);
-    const lng = Number(rawLng);
+    const lat = parseCoordinate(rawLat);
+    const lng = parseCoordinate(rawLng);
 
     if (!name) {
       throw new Error(`Row ${rowNumber}: location name is missing.`);
@@ -176,7 +190,7 @@ export function parseScenarioCSV(
 
   if (courierCount > importedDeliveries.length) {
     warnings.push(
-      "Courier count is greater than delivery count. Some couriers may receive no deliveries."
+      "Courier count is greater than delivery count. Reduce the number of couriers before applying."
     );
   }
 

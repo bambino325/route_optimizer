@@ -1,52 +1,16 @@
 import type { Location } from "@/src/data/mockData";
 import type { CourierRoute } from "./multiCourier";
+import {
+  assertCostMatrix,
+  createLocationIndexer,
+  sumIndexedRouteCost,
+} from "./routeCost";
 
 export interface SwapOptimizationResult {
   routes: CourierRoute[];
   initialCost: number;
   optimizedCost: number;
   acceptedSwaps: number;
-}
-
-function createCostLookup(
-  locations: Location[],
-  matrix: number[][]
-) {
-  const indexById = new Map<number, number>();
-
-  locations.forEach((location, index) => {
-    indexById.set(location.id, index);
-  });
-
-  return (from: Location, to: Location): number => {
-    const fromIndex = indexById.get(from.id);
-    const toIndex = indexById.get(to.id);
-
-    if (fromIndex === undefined || toIndex === undefined) {
-      throw new Error("Location is not found in the matrix.");
-    }
-
-    const value = matrix[fromIndex]?.[toIndex];
-
-    if (value === undefined || !Number.isFinite(value)) {
-      throw new Error("Invalid value in the cost matrix.");
-    }
-
-    return value;
-  };
-}
-
-function calculateRouteCost(
-  route: Location[],
-  cost: (from: Location, to: Location) => number
-): number {
-  let total = 0;
-
-  for (let i = 0; i < route.length - 1; i++) {
-    total += cost(route[i], route[i + 1]);
-  }
-
-  return total;
 }
 
 export function optimizeCourierSwaps(
@@ -60,35 +24,23 @@ export function optimizeCourierSwaps(
     throw new Error("Number of iterations must be a non-negative integer.");
   }
 
-  const cost = createCostLookup(locations, optimizationMatrix);
-  const distance = createCostLookup(locations, distanceMatrix);
+  assertCostMatrix(optimizationMatrix, locations.length);
+  assertCostMatrix(distanceMatrix, locations.length);
 
-  // Do not modify the original routes.
-  const routes = initialRoutes.map((courier) => ({
-    ...courier,
-    route: [...courier.route],
-    deliveries: [...courier.deliveries],
-  }));
+  // Work on matrix indexes; the original routes are not modified.
+  const toIndex = createLocationIndexer(locations);
+  const paths = initialRoutes.map((courier) => courier.route.map(toIndex));
+  const cost = optimizationMatrix;
 
-  const initialCost = routes.reduce(
-    (sum, courier) =>
-      sum + calculateRouteCost(courier.route, cost),
-    0
-  );
+  const totalCost = () =>
+    paths.reduce((sum, path) => sum + sumIndexedRouteCost(path, cost), 0);
 
-  if (routes.length < 2) {
-    return {
-      routes,
-      initialCost,
-      optimizedCost: initialCost,
-      acceptedSwaps: 0,
-    };
-  }
+  const initialCost = totalCost();
 
   const epsilon = 1e-9;
   let acceptedSwaps = 0;
 
-  // Every iteration, we look for the best swap 
+  // Every iteration, we look for the best swap
   // between any two couriers that reduces the total cost.
   for (let iteration = 0; iteration < maxIterations; iteration++) {
     let bestDelta = -epsilon;
@@ -103,51 +55,42 @@ export function optimizeCourierSwaps(
       | null = null;
 
     // Check every pair of couriers for potential swaps.
-    for (
-      let firstCourier = 0;
-      firstCourier < routes.length;
-      firstCourier++
-    ) {
+    for (let firstCourier = 0; firstCourier < paths.length; firstCourier++) {
+      const firstPath = paths[firstCourier];
+
       for (
         let secondCourier = firstCourier + 1;
-        secondCourier < routes.length;
+        secondCourier < paths.length;
         secondCourier++
       ) {
-        const firstRoute = routes[firstCourier].route;
-        const secondRoute = routes[secondCourier].route;
+        const secondPath = paths[secondCourier];
 
         // Skip the warehouse at the beginning and end of the route.
-        for (
-          let i = 1;
-          i < firstRoute.length - 1;
-          i++
-        ) {
-          const firstPrevious = firstRoute[i - 1];
-          const firstCurrent = firstRoute[i];
-          const firstNext = firstRoute[i + 1];
+        for (let i = 1; i < firstPath.length - 1; i++) {
+          const firstPrevious = firstPath[i - 1];
+          const firstCurrent = firstPath[i];
+          const firstNext = firstPath[i + 1];
 
-          for (
-            let j = 1;
-            j < secondRoute.length - 1;
-            j++
-          ) {
-            const secondPrevious = secondRoute[j - 1];
-            const secondCurrent = secondRoute[j];
-            const secondNext = secondRoute[j + 1];
+          const firstCurrentCost =
+            cost[firstPrevious][firstCurrent] + cost[firstCurrent][firstNext];
+
+          for (let j = 1; j < secondPath.length - 1; j++) {
+            const secondPrevious = secondPath[j - 1];
+            const secondCurrent = secondPath[j];
+            const secondNext = secondPath[j + 1];
 
             // Delta for the first route after swapping.
             const firstDelta =
-              cost(firstPrevious, secondCurrent) +
-              cost(secondCurrent, firstNext) -
-              cost(firstPrevious, firstCurrent) -
-              cost(firstCurrent, firstNext);
+              cost[firstPrevious][secondCurrent] +
+              cost[secondCurrent][firstNext] -
+              firstCurrentCost;
 
             // Delta for the second route after swapping.
             const secondDelta =
-              cost(secondPrevious, firstCurrent) +
-              cost(firstCurrent, secondNext) -
-              cost(secondPrevious, secondCurrent) -
-              cost(secondCurrent, secondNext);
+              cost[secondPrevious][firstCurrent] +
+              cost[firstCurrent][secondNext] -
+              cost[secondPrevious][secondCurrent] -
+              cost[secondCurrent][secondNext];
 
             const totalDelta = firstDelta + secondDelta;
 
@@ -173,38 +116,33 @@ export function optimizeCourierSwaps(
     }
 
     // Apply the best swap found.
-    const swap = bestSwap;
+    const firstPath = paths[bestSwap.firstCourier];
+    const secondPath = paths[bestSwap.secondCourier];
 
-    const firstRoute = routes[swap.firstCourier].route;
-    const secondRoute = routes[swap.secondCourier].route;
-
-    const temp = firstRoute[swap.firstPosition];
-
-    firstRoute[swap.firstPosition] =
-      secondRoute[swap.secondPosition];
-
-    secondRoute[swap.secondPosition] = temp;
+    [firstPath[bestSwap.firstPosition], secondPath[bestSwap.secondPosition]] = [
+      secondPath[bestSwap.secondPosition],
+      firstPath[bestSwap.firstPosition],
+    ];
 
     acceptedSwaps++;
   }
 
   // Update the deliveries and distances.
-  const optimizedRoutes: CourierRoute[] = routes.map((courier) => ({
-    ...courier,
-    deliveries: courier.route.slice(1, -1),
-    totalDistance: calculateRouteCost(courier.route, distance),
-  }));
+  const routes: CourierRoute[] = initialRoutes.map((courier, index) => {
+    const route = paths[index].map((locationIndex) => locations[locationIndex]);
 
-  const optimizedCost = optimizedRoutes.reduce(
-    (sum, courier) =>
-      sum + calculateRouteCost(courier.route, cost),
-    0
-  );
+    return {
+      ...courier,
+      route,
+      deliveries: route.slice(1, -1),
+      totalDistance: sumIndexedRouteCost(paths[index], distanceMatrix),
+    };
+  });
 
   return {
-    routes: optimizedRoutes,
+    routes,
     initialCost,
-    optimizedCost,
+    optimizedCost: totalCost(),
     acceptedSwaps,
   };
 }

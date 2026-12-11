@@ -35,7 +35,7 @@ export async function POST(request: Request) {
   const provider = selectRoutingProvider(locations.length);
 
   try {
-    const matrix = await buildProviderMatrix(locations, provider);
+    const matrix = await buildProviderMatrix(locations, provider, request.signal);
     return Response.json({ ...matrix, provider });
   } catch (error) {
     const status = error instanceof RoutingConfigurationError ? 503 : 502;

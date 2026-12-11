@@ -1,7 +1,11 @@
 import type { Location } from "@/src/data/mockData";
 import { calculateDistance } from "./distance";
-import { buildDistanceMatrix } from "./distanceMatrix";
 import { nearestNeighbor } from "./nearestNeighbor";
+import {
+  assertCostMatrix,
+  createLocationIndexer,
+  sumIndexedRouteCost,
+} from "./routeCost";
 
 export interface CourierRoute {
   courierId: number;
@@ -16,36 +20,13 @@ export interface DistanceProvider {
 }
 
 function createDistanceLookup(provider: DistanceProvider) {
-  const indexById = new Map<number, number>();
+  assertCostMatrix(provider.distances, provider.locations.length);
 
-  provider.locations.forEach((location, index) => {
-    indexById.set(location.id, index);
-  });
+  const toIndex = createLocationIndexer(provider.locations);
 
-  return (a: Location, b: Location): number => {
-    const aIndex = indexById.get(a.id);
-    const bIndex = indexById.get(b.id);
-
-    if (aIndex === undefined || bIndex === undefined) {
-      throw new Error(
-        "Location not found in distance matrix."
-      );
-    }
-
-    const distance = provider.distances[aIndex]?.[bIndex];
-
-    if (distance === undefined || !Number.isFinite(distance)) {
-      throw new Error(
-        "Invalid value in distance matrix."
-      );
-    }
-
-    return distance;
-  };
+  return (a: Location, b: Location): number =>
+    provider.distances[toIndex(a)][toIndex(b)];
 }
-
-
-
 
 function buildCourierRoutes(
   warehouse: Location,
@@ -83,6 +64,32 @@ export interface AssignmentOptimizationResult {
   acceptedMoves: number;
 }
 
+/**
+ * Delivery count range that Relocate must respect for every courier. A strict
+ * even split leaves every courier full whenever deliveries divide evenly, which
+ * makes any move impossible, so each courier may deviate from the even share by
+ * about 10% (at least one delivery). The lower limit prevents a shorter total
+ * distance from being reached by leaving a courier without work.
+ */
+export function getDeliveryLimits(
+  deliveryCount: number,
+  courierCount: number
+): { min: number; max: number } {
+  // Integer arithmetic avoids rounding errors such as 1.1 * 20 > 22.
+  return {
+    min: Math.max(
+      1,
+      Math.min(
+        Math.floor(deliveryCount / courierCount) - 1,
+        Math.floor((deliveryCount * 9) / (courierCount * 10))
+      )
+    ),
+    max: Math.max(
+      Math.ceil(deliveryCount / courierCount) + 1,
+      Math.ceil((deliveryCount * 11) / (courierCount * 10))
+    ),
+  };
+}
 
 export function optimizeCourierAssignments(
   initialRoutes: CourierRoute[],
@@ -104,72 +111,22 @@ export function optimizeCourierAssignments(
     };
   }
 
-  const indexById = new Map(
-    locations.map((location, index) => [location.id, index] as const)
-  );
+  assertCostMatrix(optimizationMatrix, locations.length);
+  assertCostMatrix(distanceMatrix, locations.length);
 
-  function getMatrixCost(
-    matrix: number[][],
-    from: Location,
-    to: Location
-  ): number {
-    const fromIndex = indexById.get(from.id);
-    const toIndex = indexById.get(to.id);
+  // Work on matrix indexes; the original routes are not modified.
+  const toIndex = createLocationIndexer(locations);
+  const paths = initialRoutes.map((courier) => courier.route.map(toIndex));
+  const cost = optimizationMatrix;
 
-    if (fromIndex === undefined || toIndex === undefined) {
-      throw new Error("Location not found in matrix.");
-    }
+  const totalCost = () =>
+    paths.reduce((sum, path) => sum + sumIndexedRouteCost(path, cost), 0);
 
-    const value = matrix[fromIndex]?.[toIndex];
+  const initialCost = totalCost();
 
-    if (value === undefined || !Number.isFinite(value)) {
-      throw new Error("Invalid value in cost matrix.");
-    }
-
-    return value;
-  }
-
-  function routeCost(route: Location[], matrix: number[][]): number {
-    let total = 0;
-
-    for (let i = 0; i < route.length - 1; i++) {
-      total += getMatrixCost(matrix, route[i], route[i + 1]);
-    }
-
-    return total;
-  }
-
-  const routes = initialRoutes.map((courier) => ({
-    ...courier,
-    route: [...courier.route],
-    deliveries: [...courier.deliveries],
-  }));
-
-  const initialCost = routes.reduce(
-    (sum, courier) =>
-      sum + routeCost(courier.route, optimizationMatrix),
-    0
-  );
-
-  const totalDeliveries = routes.reduce(
-    (sum, courier) => sum + courier.route.length - 2,
-    0
-  );
-
-  if (totalDeliveries === 0 || routes.length === 1) {
-    return {
-      routes: routes.map((courier) => ({
-        ...courier,
-        totalDistance: routeCost(courier.route, distanceMatrix),
-      })),
-      initialCost,
-      optimizedCost: initialCost,
-      acceptedMoves: 0,
-    };
-  }
-
-  const maxDeliveriesPerCourier = Math.ceil(
-    totalDeliveries / routes.length
+  const limits = getDeliveryLimits(
+    paths.reduce((sum, path) => sum + path.length - 2, 0),
+    paths.length
   );
 
   let acceptedMoves = 0;
@@ -187,45 +144,49 @@ export function optimizeCourierAssignments(
         }
       | null = null;
 
-    for (let sourceIndex = 0; sourceIndex < routes.length; sourceIndex++) {
-      const sourceRoute = routes[sourceIndex].route;
+    for (let sourceIndex = 0; sourceIndex < paths.length; sourceIndex++) {
+      const sourcePath = paths[sourceIndex];
+
+      if (sourcePath.length - 2 <= limits.min) continue;
 
       for (
         let deliveryIndex = 1;
-        deliveryIndex < sourceRoute.length - 1;
+        deliveryIndex < sourcePath.length - 1;
         deliveryIndex++
       ) {
-        const delivery = sourceRoute[deliveryIndex];
-        const previous = sourceRoute[deliveryIndex - 1];
-        const next = sourceRoute[deliveryIndex + 1];
+        const delivery = sourcePath[deliveryIndex];
+        const costFromDelivery = cost[delivery];
+        const previous = sourcePath[deliveryIndex - 1];
+        const next = sourcePath[deliveryIndex + 1];
 
         const removalDelta =
-          getMatrixCost(optimizationMatrix, previous, next) -
-          getMatrixCost(optimizationMatrix, previous, delivery) -
-          getMatrixCost(optimizationMatrix, delivery, next);
+          cost[previous][next] - cost[previous][delivery] - cost[delivery][next];
 
-        for (let targetIndex = 0; targetIndex < routes.length; targetIndex++) {
+        for (let targetIndex = 0; targetIndex < paths.length; targetIndex++) {
           if (targetIndex === sourceIndex) continue;
 
-          const targetRoute = routes[targetIndex].route;
-          const targetDeliveryCount = targetRoute.length - 2;
+          const targetPath = paths[targetIndex];
 
-          if (targetDeliveryCount >= maxDeliveriesPerCourier) {
+          if (targetPath.length - 2 >= limits.max) {
             continue;
           }
 
+          let before = targetPath[0];
+
           for (
             let insertAfterIndex = 0;
-            insertAfterIndex < targetRoute.length - 1;
+            insertAfterIndex < targetPath.length - 1;
             insertAfterIndex++
           ) {
-            const before = targetRoute[insertAfterIndex];
-            const after = targetRoute[insertAfterIndex + 1];
+            const after = targetPath[insertAfterIndex + 1];
+            const costFromBefore = cost[before];
 
             const insertionDelta =
-              getMatrixCost(optimizationMatrix, before, delivery) +
-              getMatrixCost(optimizationMatrix, delivery, after) -
-              getMatrixCost(optimizationMatrix, before, after);
+              costFromBefore[delivery] +
+              costFromDelivery[after] -
+              costFromBefore[after];
+
+            before = after;
 
             const delta = removalDelta + insertionDelta;
 
@@ -248,15 +209,13 @@ export function optimizeCourierAssignments(
       break;
     }
 
-    const move = bestMove;
-
-    const [delivery] = routes[move.sourceIndex].route.splice(
-      move.deliveryIndex,
+    const [delivery] = paths[bestMove.sourceIndex].splice(
+      bestMove.deliveryIndex,
       1
     );
 
-    routes[move.targetIndex].route.splice(
-      move.insertAfterIndex + 1,
+    paths[bestMove.targetIndex].splice(
+      bestMove.insertAfterIndex + 1,
       0,
       delivery
     );
@@ -264,26 +223,24 @@ export function optimizeCourierAssignments(
     acceptedMoves++;
   }
 
-  const optimizedRoutes: CourierRoute[] = routes.map((courier) => ({
-    ...courier,
-    deliveries: courier.route.slice(1, -1),
-    totalDistance: routeCost(courier.route, distanceMatrix),
-  }));
+  const routes: CourierRoute[] = initialRoutes.map((courier, index) => {
+    const route = paths[index].map((locationIndex) => locations[locationIndex]);
 
-  const optimizedCost = optimizedRoutes.reduce(
-    (sum, courier) =>
-      sum + routeCost(courier.route, optimizationMatrix),
-    0
-  );
+    return {
+      ...courier,
+      route,
+      deliveries: route.slice(1, -1),
+      totalDistance: sumIndexedRouteCost(paths[index], distanceMatrix),
+    };
+  });
 
   return {
-    routes: optimizedRoutes,
+    routes,
     initialCost,
-    optimizedCost,
+    optimizedCost: totalCost(),
     acceptedMoves,
   };
 }
-
 
 // OLD Algorithm: Simple round-robin assignment without optimization
 export function optimizeMultipleCouriers(

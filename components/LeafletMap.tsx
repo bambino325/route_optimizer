@@ -62,7 +62,16 @@ function createNumberedIcon(number: number, color: string) {
 
 
 const redIcon = createColorIcon("#ef4444");  // Red for warehouse
-const routeColors = ["#2563eb", "#dc2626", "#16a34a", "#f59e0b", "#8b5cf6"];
+const routeColors = [
+  "#2563eb", "#dc2626", "#16a34a", "#f59e0b", "#8b5cf6", "#0891b2",
+  "#db2777", "#65a30d", "#ea580c", "#475569", "#0f766e", "#a16207",
+];
+
+function getCourierColor(courierId: number): string {
+  const index = courierId - 1;
+  // Past the palette, spread hues by the golden angle so neighbours differ.
+  return routeColors[index] ?? `hsl(${Math.round((index * 137.5) % 360)} 65% 42%)`;
+}
 
 function RoadRouteLines({
   roadRoutes,
@@ -119,7 +128,7 @@ function RoadRouteLines({
     {routesByCourier.map((roadRoute, index) => {
       if (selectedCourierId !== null && selectedCourierId !== roadRoute.courierId) return null;
       const centeredIndex = index - (routesByCourier.length - 1) / 2;
-      const color = routeColors[(roadRoute.courierId - 1) % routeColors.length];
+      const color = getCourierColor(roadRoute.courierId);
       return (
         <Polyline
           key={roadRoute.courierId}
@@ -135,11 +144,18 @@ export default function LeafletMap({ routes, roadRoutes }: LeafletMapProps) {
   const [selectedCourierId, setSelectedCourierId] = useState<number | null>(null);
   const warehouseLocation = routes[0]?.route[0];
 
+  // Only used when the map is created; the dashboard remounts it per scenario.
+  const bounds = L.latLngBounds(
+    routes.flatMap((courier) =>
+      courier.route.map(({ lat, lng }) => [lat, lng] as [number, number])
+    )
+  );
+
   return (
     <div>
       <MapContainer
-        center={[44.7866, 20.4489]}
-        zoom={12}
+        bounds={bounds}
+        boundsOptions={{ padding: [40, 40], maxZoom: 15 }}
         style={{ height: "600px", width: "100%" }}
       >
         <TileLayer
@@ -157,7 +173,7 @@ export default function LeafletMap({ routes, roadRoutes }: LeafletMapProps) {
 
         
           {/* Numbered deliveries for each courier */}
-          {routes.map((courier, courierIndex) => {
+          {routes.map((courier) => {
             // If a specific courier is selected, only show their markers.
             if (
               selectedCourierId !== null &&
@@ -166,8 +182,7 @@ export default function LeafletMap({ routes, roadRoutes }: LeafletMapProps) {
               return null;
             }
 
-            const color =
-              routeColors[courierIndex % routeColors.length];
+            const color = getCourierColor(courier.courierId);
 
             // First and last elements are the warehouse.
             // Between them are the addresses that the courier visits.
@@ -219,8 +234,8 @@ export default function LeafletMap({ routes, roadRoutes }: LeafletMapProps) {
           All Couriers
         </button>
 
-        {routes.map((courier, index) => {
-          const color = routeColors[index % routeColors.length];
+        {routes.map((courier) => {
+          const color = getCourierColor(courier.courierId);
           const isSelected =
             selectedCourierId === courier.courierId;
 
@@ -242,7 +257,7 @@ export default function LeafletMap({ routes, roadRoutes }: LeafletMapProps) {
                   ? `2px solid ${color}`
                   : "1px solid #888",
                 background: isSelected ? "#f3f4f6" : "transparent",
-                color: "inherit",
+                color: isSelected ? "#111827" : "inherit",
                 cursor: "pointer",
               }}
             >
